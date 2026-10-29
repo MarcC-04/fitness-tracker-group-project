@@ -1,8 +1,9 @@
 # GetFitGetRich Frontend
 
-This directory is reserved for the frontend application.
+The frontend uses React Native + Expo (SDK 57), including Expo Web.
 
-Proposed technology: React + Vite.
+See the [project setup guide](../README.md) for dependency installation, local API
+configuration, startup, tests, and connection troubleshooting.
 
-Frontend setup and implementation will be completed by
-the assigned frontend developers after group agreement.
+Run `npm run web -- --port 8081` from this directory after configuring
+`EXPO_PUBLIC_API_URL=http://localhost:3000` in `.env.local` and starting the backend.
