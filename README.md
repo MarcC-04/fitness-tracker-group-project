@@ -19,6 +19,16 @@ cd ..
 
 Use `npm ci` after pulling dependency changes to install the versions in the lockfiles.
 
+## Configure Supabase for the backend
+
+Use backend/.env.example as a guide for backend/.env. Set SUPABASE_URL,
+SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY from the same Supabase project.
+If .env already exists, preserve its values and add only missing settings.
+Keep the secret key exclusively on the backend. Automated tests need no real keys.
+
+See [backend authentication](backend/AUTH.md) for login/logout endpoints, response
+formats, session behaviour and frontend/registration integration.
+
 ## Configure the frontend API URL
 
 Create `frontend/.env.local` using `frontend/.env.example` as a guide:
@@ -87,7 +97,8 @@ npm test
 ```
 
 Vitest/Supertest tests the Express app directly; no separately running backend is needed.
-Tests cover the health response and the restricted CORS header.
+Tests cover mocked authentication, food tracking, the health response and Expo Web CORS.
+They use dummy credentials, mock Supabase and block external fetch; no live database is changed.
 
 Frontend TypeScript check (from `frontend`):
 
