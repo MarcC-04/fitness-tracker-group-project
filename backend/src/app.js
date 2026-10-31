@@ -17,7 +17,7 @@ app.use(cors({ origin: "http://localhost:8081" }));
 app.use(express.json());
 
 // Registration endpoint
-app.use("/api/register", registerRouter);
+app.use("/api/auth/register", registerRouter);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {

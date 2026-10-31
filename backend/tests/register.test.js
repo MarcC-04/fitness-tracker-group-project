@@ -14,7 +14,7 @@ beforeEach(() => {
     }));
 });
 
-describe("POST /api/register", () => {
+describe("POST /api/auth/register", () => {
     // Invalid requests should be rejected before contacting Supabase.
     it.each([
         ["missing fields", {}],
@@ -24,7 +24,7 @@ describe("POST /api/register", () => {
         ["short password", { email: "test@example.com", password: "abcdefg" }]
     ])("rejects %s", async (_description, body) => {
         const response = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send(body);
 
         expect(response.status).toBe(400);
@@ -34,7 +34,7 @@ describe("POST /api/register", () => {
 
     it("accepts an eight-character password and trims the email", async () => {
         const response = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send({
                 email: "  test@example.com  ",
                 password: "abcdefgh"
@@ -50,7 +50,7 @@ describe("POST /api/register", () => {
 
     it("preserves spaces in the password", async () => {
         await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send({
                 email: "test@example.com",
                 password: " abcdefgh "
@@ -69,7 +69,7 @@ describe("POST /api/register", () => {
         };
 
         const first = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send(body);
 
         signUp.mockResolvedValueOnce({
@@ -78,7 +78,7 @@ describe("POST /api/register", () => {
         });
 
         const existing = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send(body);
 
         expect(existing.status).toBe(first.status);
@@ -92,7 +92,7 @@ describe("POST /api/register", () => {
         });
 
         const response = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send({ email: "test@example.com", password: "abcdefgh" });
 
         expect(response.status).toBe(400);
@@ -105,7 +105,7 @@ describe("POST /api/register", () => {
         });
 
         const response = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send({ email: "test@example.com", password: "abcdefgh" });
 
         expect(response.status).toBe(429);
@@ -118,7 +118,7 @@ describe("POST /api/register", () => {
         });
 
         const response = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send({ email: "test@example.com", password: "abcdefgh" });
 
         expect(response.status).toBe(503);
@@ -131,7 +131,7 @@ describe("POST /api/register", () => {
         signUp.mockRejectedValueOnce(new Error("Connection failed"));
 
         const response = await request(app)
-            .post("/api/register")
+            .post("/api/auth/register")
             .send({ email: "test@example.com", password: "abcdefgh" });
 
         expect(response.status).toBe(503);
