@@ -97,7 +97,8 @@ npm test
 ```
 
 Vitest/Supertest tests the Express app directly; no separately running backend is needed.
-Tests cover mocked authentication, food tracking, the health response and Expo Web CORS.
+Tests cover mocked authentication and profile routes, food tracking, the health
+response and Expo Web CORS.
 They use dummy credentials, mock Supabase and block external fetch; no live database is changed.
 
 Frontend TypeScript check (from `frontend`):

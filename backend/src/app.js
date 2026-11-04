@@ -3,6 +3,7 @@ import cors from "cors";
 import foodsRouter from "./routes/foods.js";
 import foodLogsRouter from "./routes/foodLogs.js";
 import authRouter from "./routes/auth.js";
+import profileRouter from "./routes/profile.js";
 
 // Create the Express application
 const app = express();
@@ -19,13 +20,14 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/profile", profileRouter);
 
 app.use("/api/foods", foodsRouter);
 app.use("/api/food-logs", foodLogsRouter);
 
 // JSON parsing happens before the router. Avoid leaking parser diagnostics from
-// auth requests, which may include part of a password-bearing request body.
-app.use("/api/auth", (error, req, res, next) => {
+// auth and profile requests, which may contain sensitive request data.
+app.use(["/api/auth", "/api/profile"], (error, req, res, next) => {
     if (error.type === "entity.parse.failed") {
         return res.set("Cache-Control", "no-store").status(400).json({
             error: "Invalid JSON request body.",

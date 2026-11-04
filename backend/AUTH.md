@@ -62,10 +62,40 @@ can remain valid until expiry. The frontend must clear its own stored session on
 successful logout. This feature does not promise immediate access-token
 invalidation or add a token blacklist.
 
+## Profile API
+
+### GET /api/profile
+
+Send `Authorization: Bearer <access_token>`. Returns the verified user's
+`id`, `email`, `display_name`, `height_cm`, `weight_kg`,
+`daily_calorie_goal`, and `weekly_food_budget`. Profile fields are `null` when
+the user does not yet have a row. The user ID always comes from the verified
+token; query parameters cannot select another user's profile.
+
+### PUT /api/profile
+
+Send the same authorization header and a JSON object containing at least one of:
+
+- `display_name`: non-empty string, at most 50 characters
+- `height_cm`: number from 50 through 300
+- `weight_kg`: number from 20 through 500
+- `daily_calorie_goal`: whole number from 500 through 10000
+- `weekly_food_budget`: number from 0 through 100000
+
+Unknown fields are ignored. The user ID is taken from the verified token, not
+the request body. Requests without any supported field and invalid field values return 400. Profile
+responses use `Cache-Control: no-store`; database errors return a generic 500.
+
+The configured Supabase project must have a `profiles` table with `id`,
+`display_name`, `height_cm`, `weight_kg`, `daily_calorie_goal`,
+`weekly_food_budget`, and `updated_at` columns. `id` must match the Supabase Auth
+user UUID. This backend integration does not include a database migration, so
+add or verify that table in the target project separately.
+
 ## Integration with teammates
 
 - Cian owns registration. There is no registration route or signup implementation
-  in this change. Agree on email confirmation settings: users must complete any
+  in the US2 login/logout work. Agree on email confirmation settings: users must complete any
   required confirmation before password login succeeds. Use Supabase Auth UUIDs
   as user IDs. Coordinate the /api/auth router mount when adding his route.
 - Akriti can submit email/password to login, retain the returned session securely
@@ -95,8 +125,9 @@ From backend:
 The tests mock both the database module and Supabase SDK, replace credentials
 with dummy values, and block external fetch. No real users or database records
 are created or changed. Tests cover login, bearer verification, local logout,
-provider failures, client configuration, concurrent user isolation, CORS, and
-the existing food routes.
+provider failures, client configuration, concurrent user isolation, profile
+validation and identity isolation, CORS, and the existing food routes. Profile
+tests verify API behavior and query arguments, not the live `profiles` schema.
 
 Supabase references:
 - https://supabase.com/docs/reference/javascript/auth-signinwithpassword
