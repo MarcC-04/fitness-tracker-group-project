@@ -1,8 +1,11 @@
 import express from "express";
 import cors from "cors";
+
+import registerRouter from "./routes/register.js";
 import foodsRouter from "./routes/foods.js";
 import foodLogsRouter from "./routes/foodLogs.js";
 import authRouter from "./routes/auth.js";
+
 
 // Create the Express application
 const app = express();
@@ -12,6 +15,9 @@ app.use(cors({ origin: "http://localhost:8081" }));
 
 // Allow the server to receive JSON data
 app.use(express.json());
+
+// Registration endpoint
+app.use("/api/auth/register", registerRouter);
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {
