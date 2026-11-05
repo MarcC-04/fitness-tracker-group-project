@@ -15,6 +15,20 @@ database tables or real test users need to be added for the automated tests.
 
 Use JSON and the existing EXPO_PUBLIC_API_URL base URL.
 
+### POST /api/auth/register
+
+Body: an object with string `email` and `password` fields.
+
+Email whitespace is trimmed; the password is passed unchanged and must be at
+least 8 characters long. Supabase may enforce additional password requirements.
+
+An accepted request returns 202 with a generic message. Email confirmation may
+be required before login. This response does not reveal whether an account
+already exists and does not log the user in.
+
+Invalid input returns 400, rate limits return 429, and authentication service
+failures return 503.
+
 ### POST /api/auth/login
 
 Body: an object with string email and password fields.
@@ -64,10 +78,9 @@ invalidation or add a token blacklist.
 
 ## Integration with teammates
 
-- Cian owns registration. There is no registration route or signup implementation
-  in this change. Agree on email confirmation settings: users must complete any
-  required confirmation before password login succeeds. Use Supabase Auth UUIDs
-  as user IDs. Coordinate the /api/auth router mount when adding his route.
+- - Registration is available at POST /api/auth/register. Agree on email
+  confirmation settings: users must complete any required confirmation before
+  password login succeeds. Use Supabase Auth UUIDs as user IDs.
 - Akriti can submit email/password to login, retain the returned session securely
   for the target platform, send the access token in the Authorization header,
   and call /me to check identity. Clear the frontend session on successful logout;
