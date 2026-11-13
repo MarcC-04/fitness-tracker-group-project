@@ -86,11 +86,13 @@ another user's UUID. These responses use `Cache-Control: no-store`.
 
 ### POST /api/food-logs
 
-Send a JSON object containing `food_id`, `grams` and `eaten_at`, for example:
+Send a JSON object containing `food_id`, `grams` and `eaten_at`.
+`food_id` must be an existing integer `foods.id` from `GET /api/foods`;
+the example ID below is illustrative:
 
 ```json
 {
-  "food_id": "<food UUID>",
+  "food_id": 1,
   "grams": 150,
   "eaten_at": "2026-01-01T12:00:00Z"
 }
