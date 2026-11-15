@@ -1,7 +1,11 @@
 import express from "express";
 import cors from "cors";
+
+import registerRouter from "./routes/register.js";
 import foodsRouter from "./routes/foods.js";
 import foodLogsRouter from "./routes/foodLogs.js";
+import authRouter from "./routes/auth.js";
+
 
 // Create the Express application
 const app = express();
@@ -12,12 +16,33 @@ app.use(cors({ origin: "http://localhost:8081" }));
 // Allow the server to receive JSON data
 app.use(express.json());
 
+// Registration endpoint
+app.use("/api/auth/register", registerRouter);
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
     res.status(200).json({ status: "ok" });
 });
 
+app.use("/api/auth", authRouter);
+
 app.use("/api/foods", foodsRouter);
 app.use("/api/food-logs", foodLogsRouter);
+
+// JSON parsing happens before the router. Avoid leaking parser diagnostics from
+// auth requests, which may include part of a password-bearing request body.
+app.use("/api/auth", (error, req, res, next) => {
+    if (error.type === "entity.parse.failed") {
+        return res.set("Cache-Control", "no-store").status(400).json({
+            error: "Invalid JSON request body.",
+        });
+    }
+    if (error.type === "entity.too.large") {
+        return res.set("Cache-Control", "no-store").status(413).json({
+            error: "Request body is too large.",
+        });
+    }
+    next(error);
+});
 
 export default app;
