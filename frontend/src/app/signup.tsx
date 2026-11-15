@@ -16,7 +16,7 @@ export default function SignupScreen() {
 
   function validate(): Errors {
     const found: Errors = {};
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) found.email = 'Enter a valid email address.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) found.email = 'Enter a valid email address.';
     if (password.length < 8) found.password = 'Password must be at least 8 characters.';
     if (confirm !== password) found.confirm = 'Passwords do not match.';
     return found;

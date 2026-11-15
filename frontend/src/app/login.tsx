@@ -15,7 +15,7 @@ export default function LoginScreen() {
 
   function handleSubmit() {
     const found: Errors = {};
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) found.email = 'Enter a valid email address.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) found.email = 'Enter a valid email address.';
     if (password.length === 0) found.password = 'Enter your password.';
     setErrors(found);
 
