@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
+import { clearSession, getSession, Session } from '../lib/session';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 const GOALS = ['Lose weight', 'Build muscle', 'Get fitter'];
 const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
@@ -18,6 +22,10 @@ function checkNumber(value: string, min: number, max: number, name: string) {
 }
 
 export default function ProfileScreen() {
+  const router = useRouter();
+  const [session, setSession] = useState<Session | null>(null);
+  const [checking, setChecking] = useState(true);
+
   const [goal, setGoal] = useState('');
   const [level, setLevel] = useState('');
   const [age, setAge] = useState('');
@@ -25,6 +33,20 @@ export default function ProfileScreen() {
   const [weight, setWeight] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
+  const [logoutError, setLogoutError] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  // Only logged-in users can see this page
+  useEffect(() => {
+    getSession().then((saved) => {
+      if (!saved) {
+        router.replace('/login');
+      } else {
+        setSession(saved);
+        setChecking(false);
+      }
+    });
+  }, []);
 
   function handleSave() {
     const found: Errors = {
@@ -40,14 +62,42 @@ export default function ProfileScreen() {
       setMessage('');
       return;
     }
-    // TODO: send the profile to Rakib's PUT /profile endpoint once it's ready
+    // TODO: send the profile to Rakib's profile endpoint once it's merged
     setMessage('Saved! (This will be stored once the backend is connected.)');
   }
+
+  async function handleLogout() {
+    if (!session) return;
+    setLogoutError('');
+    setLoggingOut(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+
+      // 204 = logged out. 401 = token already invalid, so treat as logged out too.
+      if (res.status === 204 || res.status === 401) {
+        await clearSession();
+        router.replace('/');
+      } else if (res.status === 429) {
+        setLogoutError('Too many attempts. Please wait a minute and try again.');
+      } else {
+        setLogoutError('Log out is unavailable right now. Please try again later.');
+      }
+    } catch {
+      setLogoutError("Can't reach the server. Is the backend running?");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  if (checking) return null;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Your fitness profile</Text>
-      <Text style={styles.subtitle}>We use this to suggest workouts and calorie targets.</Text>
+      <Text style={styles.subtitle}>Logged in as {session?.user.email}</Text>
 
       <OptionGroup label="Goal" options={GOALS} value={goal} onChange={setGoal} error={errors.goal} />
       <OptionGroup label="Fitness level" options={LEVELS} value={level} onChange={setLevel} error={errors.level} />
@@ -58,6 +108,16 @@ export default function ProfileScreen() {
 
       <Button title="Save profile" onPress={handleSave} />
       {message ? <Text style={styles.success}>{message}</Text> : null}
+
+      <View style={styles.divider} />
+
+      <Button
+        title={loggingOut ? 'Logging out...' : 'Log out'}
+        variant="secondary"
+        onPress={handleLogout}
+        disabled={loggingOut}
+      />
+      {logoutError ? <Text style={styles.error}>{logoutError}</Text> : null}
     </ScrollView>
   );
 }
@@ -111,6 +171,7 @@ const styles = StyleSheet.create({
   optionSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   optionText: { color: colors.text },
   optionTextSelected: { color: colors.primaryText, fontWeight: '600' },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: 8 },
   error: { fontSize: 13, color: colors.error },
   success: { color: colors.success, fontSize: 15 },
 });
