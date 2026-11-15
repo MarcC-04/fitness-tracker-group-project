@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
 import { colors } from '../constants/theme';
 
@@ -6,16 +7,37 @@ type Props = TextInputProps & {
   error?: string;
 };
 
-export default function TextField({ label, error, style, ...inputProps }: Props) {
+export default function TextField({ label, error, style, onFocus, onBlur, ...inputProps }: Props) {
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={styles.wrapper}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
-        style={[styles.input, error ? styles.inputError : null, style]}
+        accessibilityLabel={label}
+        accessibilityHint={error}
+        style={[
+          styles.input,
+          focused && styles.inputFocused,
+          error ? styles.inputError : null,
+          style,
+        ]}
         placeholderTextColor={colors.muted}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
         {...inputProps}
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -32,6 +54,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     color: colors.text,
   },
+  inputFocused: { borderColor: colors.primary, borderWidth: 2 },
   inputError: { borderColor: colors.error },
   error: { fontSize: 13, color: colors.error },
 });
