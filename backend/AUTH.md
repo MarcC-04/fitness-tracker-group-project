@@ -76,6 +76,67 @@ can remain valid until expiry. The frontend must clear its own stored session on
 successful logout. This feature does not promise immediate access-token
 invalidation or add a token blacklist.
 
+## Food logging API
+
+All three food-log endpoints require `Authorization: Bearer <access_token>`
+using the token returned by `/api/auth/login`. The existing `requireAuth`
+middleware verifies the token through Supabase Auth. Ownership always comes from
+`req.user.id`; any `user_id` supplied in a body or query is ignored, including
+another user's UUID. These responses use `Cache-Control: no-store`.
+
+### POST /api/food-logs
+
+Send a JSON object containing `food_id`, `grams` and `eaten_at`.
+`food_id` must be an existing integer `foods.id` from `GET /api/foods`;
+the example ID below is illustrative:
+
+```json
+{
+  "food_id": 1,
+  "grams": 150,
+  "eaten_at": "2026-01-01T12:00:00Z"
+}
+```
+
+The backend supplies the verified Auth UUID as `user_id`. Success remains 201
+with the inserted row as a JSON object, including its `user_id`.
+
+### GET /api/food-logs?date=YYYY-MM-DD
+
+Returns 200 with an array of only the verified user's entries for that UTC day,
+including joined `foods` details. An empty day returns `[]`.
+
+### GET /api/food-logs/totals?date=YYYY-MM-DD
+
+Returns 200 with `{ "calories": 300, "protein": 30, "carbs": 15, "fat": 7.5 }`
+(example values). Only the verified user's entries contribute. Nutrients remain
+scaled by grams / 100, summed, and rounded to one decimal. An empty day returns
+zero for all four totals.
+
+Both GET routes require `date`; missing dates return 400 with
+`{ "error": "date is required" }`. The existing inclusive UTC boundaries
+`00:00:00Z` through `23:59:59.999Z` are preserved. Missing, malformed, invalid or
+expired credentials return 401 before database access. Authentication rate limits
+return 429 and service failures return a generic 503. Existing food-log database
+errors retain their 500 JSON `error` envelope. The public food catalogue routes
+at `/api/foods` are unchanged.
+
+### Database compatibility
+
+The database client remains backend-only and uses `SUPABASE_SECRET_KEY`; it is
+never signed in as an end user. Because this privileged client bypasses RLS,
+the route's verified ownership filter is essential on every read and totals query.
+
+A read-only OpenAPI schema inspection on 2026-11-09 confirmed that the configured
+project exposes `food_logs` and describes `user_id` as a string with `uuid`
+format, compatible with Supabase Auth UUIDs. This inspection read metadata only;
+it did not retrieve food-log records or write data. No schema definitions or
+migrations are tracked in this repository. The OpenAPI metadata does not establish
+an `auth.users(id)` foreign key, nullability enforcement, RLS policies or grants.
+Manually verify those constraints and permissions, and whether any legacy rows
+use IDs from a different user system. This change does not migrate or reassign
+existing data. Automated tests use only mocked Supabase calls.
+
 ## Integration with teammates
 
 - - Registration is available at POST /api/auth/register. Agree on email
@@ -89,10 +150,10 @@ invalidation or add a token blacklist.
 - Token renewal is not included in US2 here. Agree on frontend-owned renewal or
   a later Express refresh endpoint; otherwise users must log in again after the
   access token expires. Merely receiving a refresh token does not auto-refresh it.
-- Ryan's food tracker is unchanged. Later, apply requireAuth from src/auth.js
-  before user-only food-log handlers, replace body/query user_id with req.user.id
-  for both inserts and filters, and update its tests. Signing in alone does not
-  yet protect those food routes. Keep the shared database client out of sign-in.
+- Ryan's food-log endpoints now require the same bearer token and derive all
+  ownership from the verified Auth UUID. Clients should omit `user_id` and send
+  the Authorization header on creates, daily reads and totals. Keep the shared
+  database client out of sign-in. See Food logging API above.
 
 Each request gets a new authentication client with persistSession,
 autoRefreshToken and detectSessionInUrl disabled. Ordinary authentication uses
