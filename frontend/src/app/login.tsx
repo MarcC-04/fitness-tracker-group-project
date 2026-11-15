@@ -4,7 +4,7 @@ import { Link, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
-import { saveSession } from '../lib/session';
+import { saveSession, SessionStorageError } from '../lib/session';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -51,8 +51,10 @@ export default function LoginScreen() {
       } else {
         setMessage('Log in is unavailable right now. Please try again later.');
       }
-    } catch {
-      setMessage("Can't reach the server. Is the backend running?");
+    } catch (error) {
+      setMessage(error instanceof SessionStorageError
+        ? 'Unable to save your session. Check device storage and try again.'
+        : "Can't reach the server. Is the backend running?");
     } finally {
       setLoading(false);
     }
