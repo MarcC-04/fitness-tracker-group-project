@@ -1,30 +1,61 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
+import { saveSession } from '../lib/session';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 type Errors = { email?: string; password?: string };
 
 export default function LoginScreen() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const found: Errors = {};
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) found.email = 'Enter a valid email address.';
     if (password.length === 0) found.password = 'Enter your password.';
     setErrors(found);
+    setMessage('');
+    if (Object.keys(found).length > 0) return;
 
-    if (Object.keys(found).length > 0) {
-      setMessage('');
-      return;
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+
+      if (res.status === 200) {
+        const data = await res.json();
+        await saveSession({
+          access_token: data.session.access_token,
+          expires_at: data.session.expires_at,
+          user: data.user,
+        });
+        router.replace('/profile');
+      } else if (res.status === 401) {
+        setMessage("Incorrect email or password, or your email hasn't been confirmed yet.");
+      } else if (res.status === 400) {
+        setMessage('Please check your email and password and try again.');
+      } else if (res.status === 429) {
+        setMessage('Too many attempts. Please wait a minute and try again.');
+      } else {
+        setMessage('Log in is unavailable right now. Please try again later.');
+      }
+    } catch {
+      setMessage("Can't reach the server. Is the backend running?");
+    } finally {
+      setLoading(false);
     }
-    // TODO: send email and password to Sean's login endpoint once it's ready
-    setMessage('Looks good! You will be logged in once the backend is connected.');
   }
 
   return (
@@ -49,8 +80,12 @@ export default function LoginScreen() {
         error={errors.password}
       />
 
-      <Button title="Log in" onPress={handleSubmit} />
-      {message ? <Text style={styles.success}>{message}</Text> : null}
+      <Button
+        title={loading ? 'Logging in...' : 'Log in'}
+        onPress={handleSubmit}
+        disabled={loading}
+      />
+      {message ? <Text style={styles.error}>{message}</Text> : null}
 
       <Text style={styles.footer}>
         New here?{' '}
@@ -63,7 +98,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: { padding: 24, gap: 16, width: '100%', maxWidth: 480, alignSelf: 'center' },
   title: { fontSize: 26, fontWeight: '700', color: colors.text },
-  success: { color: colors.success, fontSize: 15 },
+  error: { color: colors.error, fontSize: 15 },
   footer: { fontSize: 15, color: colors.muted, textAlign: 'center' },
   link: { color: colors.primary, fontWeight: '600' },
 });
