@@ -1,14 +1,22 @@
 import { Router } from "express";
 import { supabase } from "../supabase.js";
+import { requireAuth } from "../auth.js";
 
 const router = Router();
 
+// Responses contain private, per-user data, including authentication failures.
+router.use((req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+});
+router.use(requireAuth);
+
 router.post("/", async (req, res) => {
-    const { user_id, food_id, grams, eaten_at } = req.body;
+    const { food_id, grams, eaten_at } = req.body ?? {};
 
     const { data, error } = await supabase
         .from("food_logs")
-        .insert({ user_id, food_id, grams, eaten_at })
+        .insert({ user_id: req.user.id, food_id, grams, eaten_at })
         .select();
 
     if (error) {
@@ -19,10 +27,10 @@ router.post("/", async (req, res) => {
 });
 
 router.get("/", async (req, res) => {
-    const { user_id, date } = req.query;
+    const { date } = req.query;
 
-    if (!user_id || !date) {
-        return res.status(400).json({ error: "user_id and date are required" });
+    if (!date) {
+        return res.status(400).json({ error: "date is required" });
     }
 
     const start = `${date}T00:00:00Z`;
@@ -31,7 +39,7 @@ router.get("/", async (req, res) => {
     const { data, error } = await supabase
         .from("food_logs")
         .select("*, foods(*)")
-        .eq("user_id", user_id)
+        .eq("user_id", req.user.id)
         .gte("eaten_at", start)
         .lte("eaten_at", end);
 
@@ -43,10 +51,10 @@ router.get("/", async (req, res) => {
 });
 
 router.get("/totals", async (req, res) => {
-    const { user_id, date } = req.query;
+    const { date } = req.query;
 
-    if (!user_id || !date) {
-        return res.status(400).json({ error: "user_id and date are required" });
+    if (!date) {
+        return res.status(400).json({ error: "date is required" });
     }
 
     const start = `${date}T00:00:00Z`;
@@ -55,7 +63,7 @@ router.get("/totals", async (req, res) => {
     const { data, error } = await supabase
         .from("food_logs")
         .select("grams, foods(calories, protein, carbs, fat)")
-        .eq("user_id", user_id)
+        .eq("user_id", req.user.id)
         .gte("eaten_at", start)
         .lte("eaten_at", end);
 
