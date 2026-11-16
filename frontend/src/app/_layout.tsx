@@ -1,5 +1,19 @@
-import { Stack } from "expo-router";
+import { Stack } from 'expo-router';
+import { colors } from '../constants/theme';
 
 export default function RootLayout() {
-  return <Stack />;
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: colors.surface },
+        headerTintColor: colors.text,
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
+      <Stack.Screen name="index" options={{ title: 'Fitness App' }} />
+      <Stack.Screen name="signup" options={{ title: 'Sign up' }} />
+      <Stack.Screen name="login" options={{ title: 'Log in' }} />
+      <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
+    </Stack>
+  );
 }
