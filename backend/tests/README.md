@@ -23,6 +23,8 @@ or include them in the default `npm test` suite.
 
 Authentication coverage includes validation, provider errors, local-session logout,
 verified identity, client configuration and concurrent user isolation. See ../AUTH.md.
+Profile coverage includes authenticated reads and updates, input validation,
+verified-user isolation, missing rows, and generic database errors.
 
 Food-log coverage includes authentication failures on all three endpoints,
 verified ownership for inserts and filters, forged body/query user IDs,
