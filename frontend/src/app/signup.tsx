@@ -43,7 +43,7 @@ export default function SignupScreen() {
 
       if (res.status === 202) {
         setIsError(false);
-        setMessage('Account created! Check your email to confirm it, then log in.');
+        setMessage('Registration request received. If confirmation is required, check your email before logging in.');
       } else if (res.status === 400) {
         setIsError(true);
         setMessage('Please check your email and password and try again.');
