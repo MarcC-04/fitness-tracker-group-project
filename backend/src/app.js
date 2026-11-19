@@ -1,6 +1,8 @@
+
 import express from "express";
 import cors from "cors";
 
+import workoutsRouter from "./routes/workouts.js";
 import registerRouter from "./routes/register.js";
 import foodsRouter from "./routes/foods.js";
 import foodLogsRouter from "./routes/foodLogs.js";
@@ -25,9 +27,14 @@ app.get("/api/health", (req, res) => {
     res.status(200).json({ status: "ok" });
 });
 
+// Workout logging routes 
+app.use("/api/workouts", workoutsRouter);
+
+// Authentication routes
 app.use("/api/auth", authRouter);
 app.use("/api/profile", profileRouter);
 
+// Food tracking routes
 app.use("/api/foods", foodsRouter);
 app.use("/api/food-logs", foodLogsRouter);
 
