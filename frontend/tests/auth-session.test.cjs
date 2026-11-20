@@ -72,7 +72,7 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
@@ -81,7 +81,14 @@ function fixture(platform = 'web') {
     setTimeout(fn, delay) { const id = ++nextTimer; f.timers.set(id, { fn, at: f.now + delay }); return id; },
     clearTimeout(id) { f.timers.delete(id); },
     fetch: async (url, options) => {
-      f.requests.push({ url, ...options });
+      const call = { url, ...options };
+      f.allRequests.push(call);
+      // Existing auth regressions count auth requests; profile traffic has its own log.
+      if (url.endsWith('/api/profile')) {
+        f.profileRequests.push(call);
+        return f.handleProfileRequest(url, options);
+      }
+      f.requests.push(call);
       return f.handleRequest(url, options);
     },
   };
@@ -89,6 +96,11 @@ function fixture(platform = 'web') {
   f.saved = () => ({ access_token: 'synthetic-token', expires_at: f.now / 1000 + 60,
     user: { id: 'cached-id', email: 'cached@example.com' } });
   f.handleRequest = async () => response(200, { user: f.user });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
   const storage = {
     getItem() { if (f.failRead) throw new Error('Storage read failed'); return f.raw; },
     setItem(key, value) { assert.equal(key, 'auth_session'); if (f.failWrite) throw new Error('Storage write failed'); f.raw = value; },
@@ -120,9 +132,18 @@ function fixture(platform = 'web') {
   f.screen = (file = 'profile', router = createRouter([file === 'index' ? '/' : '/' + file])) => {
     let state = [], cursor = 0, focus, cleanup, listener, runningFocus, focused = false, effects = [];
     const routes = router.routes;
+    let driver, renderPending = false;
+    function scheduleRender() {
+      if (renderPending) return;
+      renderPending = true;
+      queueMicrotask(() => { renderPending = false; driver?.render(); });
+    }
     const hooks = {
       useState(initial) { const i = cursor++; if (!(i in state)) state[i] = initial;
-        return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; }]; },
+        return [state[i], value => {
+          const next = typeof value === 'function' ? value(state[i]) : value;
+          if (!Object.is(next, state[i])) { state[i] = next; scheduleRender(); }
+        }]; },
       useRef(initial) { const i = cursor++; if (!(i in state)) state[i] = { current: initial }; return state[i]; },
       useCallback(fn, deps) {
         const i = cursor++;
@@ -144,6 +165,9 @@ function fixture(platform = 'web') {
     const authentication = load('src/hooks/useAuthenticatedSession.ts', {
       react: hooks, 'react-native': native, 'expo-router': routing, '../lib/session': f.api,
     }, globals);
+    const profileHook = load('src/hooks/useProfile.ts', {
+      react: hooks, '../lib/session': f.api,
+    }, globals);
     const SessionStatus = load('src/components/SessionStatus.tsx', {
       'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
     }, globals).default;
@@ -153,8 +177,9 @@ function fixture(platform = 'web') {
       '../components/SessionStatus': SessionStatus,
       '../constants/theme': { colors: {} }, '../lib/session': f.api,
       '../hooks/useAuthenticatedSession': authentication,
+      '../hooks/useProfile': profileHook,
     }, globals).default;
-    const driver = {
+    driver = {
       routes, router,
       render() {
         cursor = 0; const tree = Screen();
@@ -163,10 +188,18 @@ function fixture(platform = 'web') {
         return tree;
       },
       focus() { focused = true; cleanup?.(); runningFocus = focus; cleanup = focus(); },
-      blur() { focused = false; cleanup?.(); cleanup = undefined; },
+      blur() { focused = false; cleanup?.(); cleanup = undefined; driver.render(); },
       appState(value) { listener?.(value); },
       button(title) { const button = nodes(driver.render()).find(n => n.type === Button && n.props.title === title);
         assert.ok(button, `Missing button ${title}`); return button.props; },
+      field(label) {
+        const node = nodes(driver.render()).find(n => n.type === TextField && n.props.label === label);
+        assert.ok(node, 'Missing field ' + label); return node.props;
+      },
+      option(value) {
+        const node = nodes(driver.render()).find(n => n.type === 'press' && text(n) === value);
+        assert.ok(node, 'Missing option ' + value); return node.props;
+      },
       fill(email = 'test@example.com') { for (const node of nodes(driver.render()).filter(n => n.type === TextField)) {
         node.props.onChangeText(node.props.label === 'Email' ? email : 'password123'); } },
       text() { return text(driver.render()); },
@@ -423,8 +456,9 @@ for (const status of [204, 401, 429, 503, 'network']) {
     const loggingOut = screen.button('Log out').onPress();
     await f.api.saveSession({ ...f.saved(), access_token: 'replacement-token' });
     const stored = f.raw;
+    f.handleRequest = async () => response(200, { user: f.user });
     pending.resolve(status === 'network' ? Promise.reject(new Error('Offline')) : response(status));
-    await loggingOut;
+    await loggingOut; await flush();
     assert.equal(f.raw, stored); assert.deepEqual(screen.routes, []);
     assert.doesNotMatch(screen.text(), /Too many|unavailable|Can't reach|Unable to clear/);
     assert.equal(screen.button('Log out').disabled, false);
@@ -595,6 +629,11 @@ for (const file of ['index', 'dashboard']) {
       assert.doesNotMatch(screen.text(), /Your dashboard|Create an account|Logged in/);
       assert.equal(f.raw, stored); assert.equal(f.removed, 0); assert.deepEqual(screen.routes, []);
       f.handleRequest = async () => response(200, { user: f.user });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
       screen.button('Try again').onPress(); screen.render(); await flush();
       if (file === 'index') assert.deepEqual(screen.routes, ['/dashboard']);
       else assert.match(screen.text(), /verified@example.com/);
@@ -729,6 +768,11 @@ test('An old expiry timer verifies the replacement while the old request is stil
   await f.api.saveSession({ ...f.saved(), access_token: 'new-token', expires_at: f.now / 1000 + 120 });
   const stored = f.raw;
   f.handleRequest = async () => response(200, { user: f.user });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
   await f.advance(60_000);
   assert.match(screen.text(), /verified@example.com/);
   assert.equal(f.raw, stored); assert.deepEqual(screen.routes, []);
@@ -772,6 +816,11 @@ test('A replacement queued during invalid-session deletion recovers without a st
   const screen = f.screen('dashboard'); screen.focus();
   await started.promise;
   f.handleRequest = async () => response(200, { user: f.user });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
   const replacement = { ...f.saved(), access_token: 'new-token' };
   const saving = f.api.saveSession(replacement);
   release.resolve(); await saving; await flush();
@@ -820,6 +869,11 @@ for (const target of ['profile', 'workouts']) {
     const loggingOut = dashboard.button('Log out').onPress();
     dashboard.blur();
     f.handleRequest = async () => response(200, { user: f.user });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
     const current = await f.restore(target);
     pending.resolve(response(204)); await loggingOut; await flush();
     assert.equal(f.raw, null);
@@ -837,6 +891,11 @@ test('A delayed logout invalidates its original screen if it has been refocused'
   const loggingOut = screen.button('Log out').onPress();
   screen.blur();
   f.handleRequest = async () => response(200, { user: f.user });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
   screen.render(); screen.focus(); await flush();
   pending.resolve(response(204)); await loggingOut; await flush();
   assert.equal(f.raw, null); assert.deepEqual(screen.routes, ['/login']);
@@ -871,3 +930,292 @@ for (const rejected of ['expired', 'revoked']) {
     screen.blur();
   });
 }
+
+function savedProfile(f, overrides = {}) {
+  return { id: f.user.id, goal: 'Build muscle', level: 'Intermediate', age: 25,
+    height_cm: 180, weight_kg: 75, ...overrides };
+}
+async function profileFixture() {
+  const f = fixture(); f.raw = JSON.stringify(f.saved()); f.profile = savedProfile(f);
+  const screen = await f.restore('profile');
+  return { f, screen };
+}
+
+test('Profile waits for verified authentication, then loads with a bearer token', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  const auth = deferred(), profile = deferred();
+  f.handleRequest = () => auth.promise;
+  f.handleProfileRequest = () => profile.promise;
+  const screen = await f.restore('profile');
+  assert.equal(f.profileRequests.length, 0);
+  auth.resolve(response(200, { user: f.user })); await flush();
+  assert.match(screen.text(), /Loading your profile/);
+  assert.equal(f.profileRequests.length, 1);
+  assert.equal(f.profileRequests[0].headers.Authorization, 'Bearer synthetic-token');
+  assert.equal(f.profileRequests[0].method, 'GET');
+  assert.doesNotMatch(screen.text(), /Profile saved/);
+  screen.button('Log out');
+  profile.resolve(response(200, { profile: savedProfile(f) })); await flush();
+  assert.equal(screen.field('Age').value, '25');
+  assert.equal(screen.field('Height (cm)').value, '180');
+  assert.equal(screen.field('Weight (kg)').value, '75');
+  assert.equal(screen.option('Build muscle').accessibilityState.selected, true);
+  assert.equal(screen.option('Intermediate').accessibilityState.selected, true);
+  screen.blur();
+});
+
+test('Profile renders null fields as empty inputs and validates the required form', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  const screen = await f.restore('profile');
+  for (const label of ['Age', 'Height (cm)', 'Weight (kg)']) assert.equal(screen.field(label).value, '');
+  assert.equal(screen.option('Lose weight').accessibilityState.selected, false);
+  await screen.button('Save profile').onPress();
+  assert.match(screen.text(), /Choose a goal|Choose your fitness level/);
+  assert.ok(screen.field('Age').error);
+  assert.equal(f.profileRequests.length, 1);
+  screen.blur();
+});
+
+test('Profile serializes numbers, saves only visible fields, and waits for confirmed success', async () => {
+  const { f, screen } = await profileFixture();
+  screen.option('Get fitter').onPress();
+  screen.option('Advanced').onPress();
+  screen.field('Age').onChangeText(' 30 ');
+  screen.field('Height (cm)').onChangeText('182.5');
+  screen.field('Weight (kg)').onChangeText('76.25');
+  const pending = deferred(); f.handleProfileRequest = () => pending.promise;
+  const save = screen.button('Save profile').onPress;
+  const saving = save(); await flush();
+  assert.equal(screen.button('Saving profile...').disabled, true);
+  assert.equal(screen.field('Age').editable, false);
+  assert.equal(screen.option('Lose weight').disabled, true);
+  assert.doesNotMatch(screen.text(), /Profile saved/);
+  await save();
+  assert.equal(f.profileRequests.length, 2);
+  const call = f.profileRequests[1];
+  assert.equal(call.method, 'PUT');
+  assert.equal(call.headers.Authorization, 'Bearer synthetic-token');
+  assert.equal(call.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(call.body), {
+    goal: 'Get fitter', level: 'Advanced', age: 30, height_cm: 182.5, weight_kg: 76.25,
+  });
+  pending.resolve(response(200, { profile: savedProfile(f, JSON.parse(call.body)) })); await saving; await flush();
+  assert.match(screen.text(), /Profile saved/);
+  assert.equal(screen.field('Age').value, '30');
+  assert.equal(screen.button('Save profile').disabled, false);
+  screen.blur();
+});
+
+for (const [label, value] of [
+  ['Age', '12'], ['Age', '101'], ['Age', '25.5'], ['Age', ''],
+  ['Height (cm)', '49'], ['Height (cm)', '301'], ['Height (cm)', 'abc'],
+  ['Weight (kg)', '19'], ['Weight (kg)', '501'], ['Weight (kg)', 'Infinity'],
+]) test(`Profile rejects invalid ${label} input ${value} without a PUT`, async () => {
+  const { f, screen } = await profileFixture();
+  screen.field(label).onChangeText(value);
+  await screen.button('Save profile').onPress();
+  assert.ok(screen.field(label).error);
+  assert.equal(f.profileRequests.length, 1);
+  assert.doesNotMatch(screen.text(), /Profile saved/);
+  screen.blur();
+});
+
+for (const values of [{ age: 13, height_cm: 50, weight_kg: 20 }, { age: 100, height_cm: 300, weight_kg: 500 }]) {
+  test(`Profile accepts the API numeric boundaries ${JSON.stringify(values)}`, async () => {
+    const { f, screen } = await profileFixture();
+    for (const [label, value] of [['Age', values.age], ['Height (cm)', values.height_cm], ['Weight (kg)', values.weight_kg]]) {
+      screen.field(label).onChangeText(String(value));
+    }
+    await screen.button('Save profile').onPress(); await flush();
+    assert.match(screen.text(), /Profile saved/);
+    assert.equal(f.profileRequests.length, 2);
+    screen.blur();
+  });
+}
+
+for (const failure of [500, 429, 'network', 'bad-json', 'wrong-user']) {
+  test(`Profile initial loading handles ${failure} and supports retry`, async () => {
+    const f = fixture(); f.raw = JSON.stringify(f.saved()); const stored = f.raw;
+    f.handleProfileRequest = async () => {
+      if (failure === 'network') throw new Error('Offline');
+      if (failure === 'bad-json') return { status: 200, json: async () => { throw new Error('Invalid JSON'); } };
+      if (failure === 'wrong-user') return response(200, { profile: savedProfile(f, { id: 'other-user' }) });
+      return response(failure);
+    };
+    const screen = await f.restore('profile');
+    assert.doesNotMatch(screen.text(), /Profile saved/);
+    screen.button('Retry loading profile');
+    assert.equal(f.raw, stored);
+    f.handleProfileRequest = async () => response(200, { profile: savedProfile(f) });
+    screen.button('Retry loading profile').onPress(); await flush();
+    assert.equal(screen.field('Age').value, '25');
+    assert.equal(f.profileRequests.length, 2);
+    screen.blur();
+  });
+}
+
+for (const failure of [400, 500, 429, 'network', 'malformed-200', 'wrong-user']) {
+  test(`Profile failed save ${failure} preserves edits and permits a successful retry`, async () => {
+    const { f, screen } = await profileFixture();
+    screen.field('Weight (kg)').onChangeText('82.5');
+    f.handleProfileRequest = async () => {
+      if (failure === 'network') throw new Error('Offline');
+      if (failure === 'malformed-200') return response(200, {});
+      if (failure === 'wrong-user') return response(200, { profile: savedProfile(f, { id: 'other-user' }) });
+      return response(failure, { error: 'Check the submitted profile.' });
+    };
+    await screen.button('Save profile').onPress(); await flush();
+    assert.equal(screen.field('Weight (kg)').value, '82.5');
+    assert.doesNotMatch(screen.text(), /Profile saved/);
+    assert.equal(screen.button('Save profile').disabled, false);
+    if (failure === 400) assert.match(screen.text(), /Check the submitted profile/);
+    f.handleProfileRequest = async (url, options) => response(200, { profile: savedProfile(f, JSON.parse(options.body)) });
+    await screen.button('Save profile').onPress(); await flush();
+    assert.match(screen.text(), /Profile saved/);
+    assert.equal(screen.field('Weight (kg)').value, '82.5');
+    screen.blur();
+  });
+}
+
+test('Saved Profile values reload after returning and remounting the screen', async () => {
+  const { f, screen } = await profileFixture();
+  screen.field('Weight (kg)').onChangeText('82.5');
+  await screen.button('Save profile').onPress(); await flush();
+  screen.blur(); screen.focus(); await flush();
+  assert.equal(screen.field('Weight (kg)').value, '82.5');
+  assert.equal(f.profileRequests.filter(call => call.method === 'GET').length, 2);
+  screen.blur();
+  const reopened = await f.restore('profile');
+  assert.equal(reopened.field('Weight (kg)').value, '82.5');
+  assert.equal(f.profileRequests.filter(call => call.method === 'GET').length, 3);
+  reopened.blur();
+});
+
+test('Unsaved Profile edits survive a foreground authentication outage and retry', async () => {
+  const { f, screen } = await profileFixture();
+  screen.field('Weight (kg)').onChangeText('82.5');
+  f.handleRequest = async () => response(503);
+  screen.appState('active'); await flush();
+  assert.match(screen.text(), /Unable to verify/);
+  f.handleRequest = async () => response(200, { user: f.user });
+  screen.button('Try again').onPress(); await flush();
+  assert.equal(screen.field('Weight (kg)').value, '82.5');
+  assert.equal(f.profileRequests.length, 1);
+  screen.blur();
+});
+
+for (const method of ['GET', 'PUT']) {
+  test(`Profile ${method} timeout is recoverable and retains unsaved edits`, async () => {
+    const { f, screen } = await profileFixture();
+    if (method === 'PUT') screen.field('Weight (kg)').onChangeText('82.5');
+    f.handleProfileRequest = (url, { signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('Aborted')));
+    });
+    let saving;
+    if (method === 'PUT') saving = screen.button('Save profile').onPress();
+    else { screen.blur(); screen.focus(); }
+    await flush(); await f.advance(10_000); await saving;
+    assert.match(screen.text(), /Unable to load|Unable to save/);
+    if (method === 'PUT') assert.equal(screen.field('Weight (kg)').value, '82.5');
+    else screen.button('Retry loading profile');
+    screen.blur(); assert.equal(f.timers.size, 0);
+  });
+
+  test(`Profile ${method} 401 uses the existing authentication recheck`, async () => {
+    const { f, screen } = await profileFixture();
+    f.handleProfileRequest = async () => {
+      f.handleRequest = async () => response(401);
+      return response(401);
+    };
+    if (method === 'PUT') await screen.button('Save profile').onPress();
+    else { screen.blur(); screen.focus(); }
+    await flush();
+    assert.deepEqual(screen.routes, ['/login']);
+    assert.equal(f.raw, null);
+    assert.doesNotMatch(screen.text(), /Your fitness profile|Profile saved/);
+    screen.blur();
+  });
+}
+
+test('A Profile GET finishing after logout cannot restore authenticated content', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  const pending = deferred(); f.handleProfileRequest = () => pending.promise;
+  const screen = await f.restore('profile');
+  const call = f.profileRequests[0];
+  f.handleRequest = async () => response(204);
+  await screen.button('Log out').onPress(); await flush();
+  assert.equal(call.signal.aborted, true);
+  pending.resolve(response(200, { profile: savedProfile(f, { age: 88 }) })); await flush();
+  assert.equal(f.raw, null);
+  assert.doesNotMatch(screen.text(), /Your fitness profile|Profile saved/);
+  assert.equal(f.timers.size, 0);
+  screen.blur();
+});
+
+for (const method of ['GET', 'PUT']) {
+  test(`A stale Profile ${method} cannot overwrite a replacement account's data`, async () => {
+    const { f, screen } = await profileFixture();
+    const oldUser = f.user;
+    const oldRow = savedProfile(f, { age: 88 });
+    const pending = deferred();
+    f.handleProfileRequest = () => pending.promise;
+    let saving;
+    if (method === 'PUT') saving = screen.button('Save profile').onPress();
+    else { screen.blur(); screen.focus(); }
+    await flush();
+    const oldRequest = f.profileRequests.at(-1);
+    f.user = { id: 'new-user-id', email: 'new@example.com' };
+    await f.api.saveSession({ ...f.saved(), access_token: 'new-token', user: f.user });
+    f.handleProfileRequest = async () => response(200, { profile: savedProfile(f, { age: 19 }) });
+    screen.appState('active'); await flush();
+    assert.equal(oldRequest.signal.aborted, true);
+    assert.equal(screen.field('Age').value, '19');
+    assert.match(screen.text(), /new@example.com/);
+    assert.doesNotMatch(screen.text(), new RegExp(oldUser.email));
+    pending.resolve(response(200, { profile: oldRow })); await saving; await flush();
+    assert.equal(screen.field('Age').value, '19');
+    assert.doesNotMatch(screen.text(), /Profile saved/);
+    assert.equal(JSON.parse(f.raw).access_token, 'new-token');
+    screen.blur();
+  });
+}
+
+test('Repeated Profile 401 with successful /me stops automatically and allows manual retry', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  f.handleProfileRequest = async () => response(401);
+  const screen = await f.restore('profile');
+  await flush();
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.profileRequests.length, 2);
+  screen.button('Retry loading profile');
+  assert.deepEqual(screen.routes, []);
+  f.handleProfileRequest = async () => response(200, { profile: savedProfile(f) });
+  screen.button('Retry loading profile').onPress(); await flush();
+  assert.equal(screen.field('Age').value, '25');
+  assert.equal(f.profileRequests.length, 3);
+  screen.blur();
+});
+
+test('Profile supports a mixture of saved values and null fields', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  f.profile = savedProfile(f, { level: null, age: null, height_cm: null });
+  const screen = await f.restore('profile');
+  assert.equal(screen.option('Build muscle').accessibilityState.selected, true);
+  assert.equal(screen.option('Beginner').accessibilityState.selected, false);
+  assert.equal(screen.field('Age').value, '');
+  assert.equal(screen.field('Height (cm)').value, '');
+  assert.equal(screen.field('Weight (kg)').value, '75');
+  screen.blur();
+});
+
+test('A later Profile load failure preserves loaded values and can be retried', async () => {
+  const { f, screen } = await profileFixture();
+  f.handleProfileRequest = async () => response(500);
+  screen.blur(); screen.focus(); await flush();
+  assert.equal(screen.field('Weight (kg)').value, '75');
+  screen.button('Retry loading profile');
+  f.handleProfileRequest = async () => response(200, { profile: savedProfile(f, { weight_kg: 79 }) });
+  screen.button('Retry loading profile').onPress(); await flush();
+  assert.equal(screen.field('Weight (kg)').value, '79');
+  screen.blur();
+});
