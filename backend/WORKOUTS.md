@@ -38,6 +38,12 @@ Responses use snake_case. Retrieved sessions contain `workout_exercises`, each w
 
 Sets `completed_at` save to the server's current time. Further exercise/set additions and repeated completion requests are rejected. Wait for pending saves before completing.
 
+### Workout locking
+
+Apply [sql/workout-lock.sql] in the Supabase SQL Editor after the workout tables have been created. The locking becomes active when this SQL has been applied.
+
+Before adding an exercise or set, a database trigger locks the workout row and checks that it is open. The lock lasts until that save commits or rolls back. Completion waits for a save that already holds the lock.If completion gets the lock first, the later insert is rejected with 409 and `Workout is already completed.`
+
 ## Errors
 
 Errors of form `{"error":"Workout not found."}`.
@@ -60,6 +66,19 @@ npm --prefix backend test
 ```
 
 Automated tests mock Supabase. The main session flow was tested manually against Supabase. The schema is in [sql/workouts.sql], is already applied to the shared project. Do not rerun its table-creation statements there.
+
+The new tests check the 409 response when completion happens between the initial lookup and insert.
+
+On macOS, install the test tool in a temporary folder and run the database lock check:
+
+```sh
+npm install --prefix /private/tmp/grgf-lock-check --no-save --package-lock=false --no-audit --no-fund embedded-postgres@18.7.0-beta.19
+node backend/tests/integration/workout-lock.mjs /private/tmp/grgf-lock-check
+```
+
+This creates a temporary local PostgreSQL database and checks saves, completion, rollbacks,
+queued saves and independent workouts using separate connections. The database is stopped
+and its test data removed afterwards. Run this check explicitly when changing the locking SQL.
 
 ## Future Work
 Future tasks to be completed for workout logging are, allowing users to edit sets, allowing users to list past workouts, allowing users to create and use locally saved templates and creating progress graphs.

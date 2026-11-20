@@ -162,6 +162,38 @@ describe("POST /api/workouts/:workoutId/exercises/:exerciseId/sets", () => {
 
 
 
+    it("should reject a set if the workout completes after the initial lookup", async () => {
+        const exerciseQuery = mockLookup({
+            id: exerciseId,
+            workouts: { completed_at: null }
+        });
+        const setQuery = mockInsert(null, {
+            code: "PT409",
+            message: "Workout is already completed."
+        });
+
+        supabase.from
+            .mockReturnValueOnce(exerciseQuery)
+            .mockReturnValueOnce(setQuery);
+
+        const response = await request(app)
+            .post(`/api/workouts/${workoutId}/exercises/${exerciseId}/sets`)
+            .set("Authorization", "Bearer test-token")
+            .send({ setNumber: 1, reps: 10, weight: 40 });
+
+        expect(response.status).toBe(409);
+        expect(response.body).toEqual({
+            error: "Workout is already completed."
+        });
+        expect(supabase.from).toHaveBeenNthCalledWith(2, "workout_sets");
+        expect(setQuery.insert).toHaveBeenCalledWith({
+            workout_exercise_id: exerciseId,
+            set_number: 1,
+            reps: 10,
+            weight: 40
+        });
+    });
+
     it("should reject a duplicate set number for the same exercise", async () => {
         const exerciseQuery = mockLookup({
             id: exerciseId,
@@ -370,6 +402,35 @@ describe("POST /api/workouts/:workoutId/exercises", () => {
             error: "Workout is already completed."
         });
         expect(supabase.from).toHaveBeenCalledTimes(1);
+    });
+
+    it("should reject an exercise if the workout completes after the initial lookup", async () => {
+        const workoutQuery = mockLookup({ id: workoutId, completed_at: null });
+        const exerciseQuery = mockInsert(null, {
+            code: "PT409",
+            message: "Workout is already completed."
+        });
+
+        supabase.from
+            .mockReturnValueOnce(workoutQuery)
+            .mockReturnValueOnce(exerciseQuery);
+
+        const response = await request(app)
+            .post(`/api/workouts/${workoutId}/exercises`)
+            .set("Authorization", "Bearer test-token")
+            .send({ exerciseName: "benchpress", exerciseOrder: 1 });
+
+        expect(response.status).toBe(409);
+        expect(response.body).toEqual({
+            error: "Workout is already completed."
+        });
+        expect(workoutQuery.eq).toHaveBeenCalledWith("user_id", testUser.id);
+        expect(supabase.from).toHaveBeenNthCalledWith(2, "workout_exercises");
+        expect(exerciseQuery.insert).toHaveBeenCalledWith({
+            workout_id: workoutId,
+            exercise_name: "BENCHPRESS",
+            exercise_order: 1
+        });
     });
 
     it("should reject a duplicate exercise order within the workout", async () => {
