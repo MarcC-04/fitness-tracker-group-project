@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Button from '../components/Button';
@@ -6,49 +5,15 @@ import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import SessionStatus from '../components/SessionStatus';
-
-const GOALS = ['Lose weight', 'Build muscle', 'Get fitter'];
-const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
-
-type Errors = { goal?: string; level?: string; age?: string; height?: string; weight?: string };
-
-function checkNumber(value: string, min: number, max: number, name: string) {
-  const number = Number(value);
-  if (value.trim() === '' || Number.isNaN(number) || number < min || number > max) {
-    return `Enter a ${name} between ${min} and ${max}.`;
-  }
-  return undefined;
-}
+import { GOALS, LEVELS, useProfile } from '../hooks/useProfile';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { session, checking, sessionError, retrySession, logoutError, loggingOut, handleLogout } = useAuthenticatedSession();
 
-  const [goal, setGoal] = useState('');
-  const [level, setLevel] = useState('');
-  const [age, setAge] = useState('');
-  const [height, setHeight] = useState('');
-  const [weight, setWeight] = useState('');
-  const [errors, setErrors] = useState<Errors>({});
-  const [message, setMessage] = useState('');
-
-  function handleSave() {
-    const found: Errors = {
-      goal: goal ? undefined : 'Choose a goal.',
-      level: level ? undefined : 'Choose your fitness level.',
-      age: checkNumber(age, 13, 100, 'age'),
-      height: checkNumber(height, 100, 250, 'height in cm'),
-      weight: checkNumber(weight, 30, 300, 'weight in kg'),
-    };
-    setErrors(found);
-
-    if (Object.values(found).some(Boolean)) {
-      setMessage('');
-      return;
-    }
-    // TODO: send the profile to Rakib's profile endpoint once it's merged
-    setMessage('Saved! (This will be stored once the backend is connected.)');
-  }
+  const profile = useProfile(session, retrySession);
+  const { form, errors } = profile;
+  const disabled = profile.loading || profile.saving || loggingOut;
 
   if (checking || !session) {
     return <SessionStatus error={sessionError} onRetry={retrySession} />;
@@ -60,15 +25,25 @@ export default function ProfileScreen() {
       <Text style={styles.subtitle}>Logged in as {session.user.email}</Text>
       <Button title="Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={loggingOut} />
 
-      <OptionGroup label="Goal" options={GOALS} value={goal} onChange={setGoal} error={errors.goal} />
-      <OptionGroup label="Fitness level" options={LEVELS} value={level} onChange={setLevel} error={errors.level} />
+      {profile.loading ? <Text style={styles.subtitle}>Loading your profile...</Text> : null}
+      {profile.error ? <Text style={styles.error} accessibilityRole="alert">{profile.error}</Text> : null}
+      {profile.loadFailed && profile.error ? (
+        <Button title="Retry loading profile" onPress={profile.retryLoad} disabled={profile.loading || loggingOut} />
+      ) : null}
 
-      <TextField label="Age" value={age} onChangeText={setAge} keyboardType="number-pad" error={errors.age} />
-      <TextField label="Height (cm)" value={height} onChangeText={setHeight} keyboardType="decimal-pad" error={errors.height} />
-      <TextField label="Weight (kg)" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" error={errors.weight} />
+      {profile.loaded ? (
+        <>
+          <OptionGroup label="Goal" options={GOALS} value={form.goal} onChange={(value) => profile.change('goal', value)} error={errors.goal} disabled={disabled} />
+          <OptionGroup label="Fitness level" options={LEVELS} value={form.level} onChange={(value) => profile.change('level', value)} error={errors.level} disabled={disabled} />
 
-      <Button title="Save profile" onPress={handleSave} />
-      {message ? <Text style={styles.success}>{message}</Text> : null}
+          <TextField label="Age" value={form.age} onChangeText={(value) => profile.change('age', value)} keyboardType="number-pad" error={errors.age} editable={!disabled} />
+          <TextField label="Height (cm)" value={form.height} onChangeText={(value) => profile.change('height', value)} keyboardType="decimal-pad" error={errors.height} editable={!disabled} />
+          <TextField label="Weight (kg)" value={form.weight} onChangeText={(value) => profile.change('weight', value)} keyboardType="decimal-pad" error={errors.weight} editable={!disabled} />
+
+          <Button title={profile.saving ? 'Saving profile...' : 'Save profile'} onPress={profile.save} disabled={disabled} />
+          {profile.message ? <Text style={styles.success} accessibilityLiveRegion="polite">{profile.message}</Text> : null}
+        </>
+      ) : null}
 
       <View style={styles.divider} />
 
@@ -89,9 +64,10 @@ type OptionGroupProps = {
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  disabled?: boolean;
 };
 
-function OptionGroup({ label, options, value, onChange, error }: OptionGroupProps) {
+function OptionGroup({ label, options, value, onChange, error, disabled }: OptionGroupProps) {
   return (
     <View style={styles.group}>
       <Text style={styles.label}>{label}</Text>
@@ -102,6 +78,8 @@ function OptionGroup({ label, options, value, onChange, error }: OptionGroupProp
             <Pressable
               key={option}
               onPress={() => onChange(option)}
+              disabled={disabled}
+              accessibilityState={{ selected, disabled }}
               style={[styles.option, selected && styles.optionSelected]}
             >
               <Text style={[styles.optionText, selected && styles.optionTextSelected]}>{option}</Text>
