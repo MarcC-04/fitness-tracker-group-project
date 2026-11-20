@@ -30,6 +30,12 @@ export default function DashboardScreen() {
         <Button title="Workouts" variant="secondary" onPress={() => router.push('/workouts')} disabled={loggingOut} />
       </View>
 
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Food budget</Text>
+        <Text style={styles.subtitle}>Track food purchases, plan your weekly budget and see what is left to spend.</Text>
+        <Button title="Budget" variant="secondary" onPress={() => router.push('/budget')} disabled={loggingOut} />
+      </View>
+
       <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="secondary"
         onPress={handleLogout} disabled={loggingOut} />
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}

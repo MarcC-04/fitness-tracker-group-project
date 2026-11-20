@@ -72,7 +72,7 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], allRequests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], budgetRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
@@ -92,6 +92,10 @@ function fixture(platform = 'web') {
         f.workoutRequests.push(call);
         return f.handleWorkoutRequest(url, options);
       }
+      if (url.includes('/api/food-purchases')) {
+        f.budgetRequests.push(call);
+        return f.handleBudgetRequest(url, options);
+      }
       f.requests.push(call);
       return f.handleRequest(url, options);
     },
@@ -100,6 +104,7 @@ function fixture(platform = 'web') {
   f.saved = () => ({ access_token: 'synthetic-token', expires_at: f.now / 1000 + 60,
     user: { id: 'cached-id', email: 'cached@example.com' } });
   f.handleRequest = async () => response(200, { user: f.user });
+  f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
   f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
   f.handleProfileRequest = async (url, options) => {
@@ -146,7 +151,7 @@ function fixture(platform = 'web') {
     const screenRouter = { ...router, replace(value) {
       router.replace(value);
       if (value === '/workouts') { params = {}; scheduleRender(); }
-      else if (value && typeof value === 'object' && value.pathname === '/workouts') {
+      else if (value && typeof value === 'object' && ['/workouts', '/budget'].includes(value.pathname)) {
         params = value.params ?? {}; scheduleRender();
       }
     } };
@@ -172,6 +177,7 @@ function fixture(platform = 'web') {
     };
     const native = { AppState: { addEventListener(event, fn) { assert.equal(event, 'change'); listener = fn;
       return { remove() { listener = undefined; } }; } },
+      Platform: { OS: platform }, KeyboardAvoidingView: 'keyboard-avoiding', useWindowDimensions: () => f.viewport,
       Pressable: 'press', ScrollView: 'scroll', Text: 'text', View: 'view', StyleSheet: { create: x => x } };
     const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link' };
     const authentication = load('src/hooks/useAuthenticatedSession.ts', {
@@ -184,13 +190,22 @@ function fixture(platform = 'web') {
     const workoutHook = load('src/hooks/useWorkouts.ts', {
       react: hooks, '../lib/session': f.api, '../lib/workouts': workoutApi,
     }, globals);
+    const budgetApi = load('src/lib/budget.ts', { './session': f.api }, globals);
+    f.budgetApi = budgetApi;
+    const budgetHook = load('src/hooks/useFoodBudget.ts', {
+      react: hooks, '../lib/session': f.api, '../lib/budget': budgetApi,
+    }, globals);
+    const BudgetOverview = load('src/components/BudgetOverview.tsx', {
+      'react-native': native, '../constants/theme': { colors: {} }, '../lib/budget': budgetApi,
+    }, globals).default;
     const SessionStatus = load('src/components/SessionStatus.tsx', {
       'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
     }, globals).default;
     const Screen = load(`src/app/${file}.tsx`, {
       react: hooks, 'react-native': native, 'expo-router': routing,
       '../components/Button': Button, '../components/TextField': TextField,
-      '../components/SessionStatus': SessionStatus,
+      '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
+      '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
       '../constants/theme': { colors: {} }, '../lib/session': f.api,
       '../hooks/useAuthenticatedSession': authentication,
       '../hooks/useProfile': profileHook,
@@ -200,6 +215,7 @@ function fixture(platform = 'web') {
       routes, router: screenRouter,
       params: () => params,
       setParams(value) { params = value; scheduleRender(); },
+      nodes() { return nodes(driver.render()); },
       buttons() { return nodes(driver.render()).filter(n => n.type === Button).map(n => n.props); },
       render() {
         cursor = 0; const tree = Screen();
@@ -210,7 +226,8 @@ function fixture(platform = 'web') {
       focus() { focused = true; cleanup?.(); runningFocus = focus; cleanup = focus(); },
       blur() { focused = false; cleanup?.(); cleanup = undefined; driver.render(); },
       appState(value) { listener?.(value); },
-      button(title) { const button = nodes(driver.render()).find(n => n.type === Button && n.props.title === title);
+      button(title) { const button = nodes(driver.render()).find(n => (n.type === Button && n.props.title === title) ||
+          (n.type === 'press' && n.props.accessibilityRole === 'button' && n.props.accessibilityLabel === title));
         assert.ok(button, `Missing button ${title}`); return button.props; },
       field(label) {
         const node = nodes(driver.render()).find(n => n.type === TextField && n.props.label === label);

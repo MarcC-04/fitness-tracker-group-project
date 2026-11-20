@@ -15,6 +15,7 @@ export default function RootLayout() {
       <Stack.Screen name="login" options={{ title: 'Log in' }} />
       <Stack.Screen name="dashboard" options={{ title: 'Dashboard' }} />
       <Stack.Screen name="workouts" options={{ title: 'Workouts' }} />
+      <Stack.Screen name="budget" options={{ title: 'Food budget' }} />
       <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
     </Stack>
   );

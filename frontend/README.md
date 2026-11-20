@@ -8,7 +8,7 @@ configuration, startup, tests, and connection troubleshooting.
 Run `npm run web -- --port 8081` from this directory after configuring
 `EXPO_PUBLIC_API_URL=http://localhost:3000` in `.env.local` and starting the backend.
 
-Run `npm test` from this directory for the focused authentication tests. They use
+Run `npm test` from this directory for the authentication, Profile, Workout and Budget tests. They use
 the existing TypeScript dependency and Node's test runner with mocked storage,
 HTTP, lifecycle events and clocks. They do not contact Supabase or read environment
 files. Device/browser smoke tests are still needed for real storage and navigation.
@@ -17,7 +17,7 @@ files. Device/browser smoke tests are still needed for real storage and navigati
 
 Login opens Dashboard. Opening Home with a saved session waits for `/api/auth/me`
 verification, then opens Dashboard without showing signup/login actions first.
-Dashboard links to Profile and Workouts. Profile persistence and workout history/logging
+Dashboard links to Profile, Workouts and Budget. Profile persistence and workout history/logging
 use the existing Express APIs.
 
 `src/hooks/useAuthenticatedSession.ts` shares the original Profile verification,
@@ -134,3 +134,160 @@ Run these in separate terminals. Use your existing test accounts, then:
 
 The automated workout suite uses the real screen/hooks with mocked Express
 responses, lifecycle, storage and clocks. It makes no live Supabase requests.
+
+## Food budget
+
+Dashboard > Budget opens the protected `/budget` route. Its weekly overview shows
+actual purchase spending, current weekly target, remaining funds, over-budget
+status and an accessible progress bar. An unset budget stays explicitly unset;
+it is never displayed as a zero target. Zero is also a supported explicit budget.
+The existing green theme, Button and TextField components are reused. Desktop
+uses a content width up to 1440px, a wider purchase list and forms capped at
+440px; narrow screens and larger font scales stack them. Mobile combines spending,
+target and remaining balance in one green overview without duplicate cards. Confirmation is inline on both web and native, with no browser-only dialog.
+
+Previous/next/Current week controls use Monday-Sunday calendar weeks. Current week is available only when viewing a different week. The selected
+Monday is retained in `/budget?week=YYYY-MM-DD`, so a reload opens the same week.
+The initial week uses the device's local date; all API week parameters are explicit.
+Purchase dates are date-only strings, not local/UTC timestamps. Dates display
+without timezone conversion; purchase inputs use a plain `YYYY-MM-DD` field for
+consistent web/iOS/Android behavior without another date-picker dependency.
+
+Users can add, edit and delete purchases, or change the weekly budget. A purchase
+outside the selected week shows a notice and appears when its own week is opened.
+Descriptions are trimmed and limited to 200 characters. Purchase amounts accept
+0.00 through 21474836.47 euros; budgets accept 0.00 through 100000.00 euros. Inputs
+accept a decimal point or comma and at most two fractional digits. Conversion to
+integer cents uses decimal strings, not floating-point multiplication. Display is
+consistently euro-prefixed, with grouping and two decimals. Native money fields
+request decimal keyboards; scrolling and keyboard avoidance keep forms usable.
+
+### Express integration and safety
+
+- GET `/api/food-purchases/weekly?week=...` supplies all overview figures.
+- GET `/api/food-purchases?week=...&limit=100&offset=...` loads purchase pages in API
+  order, continuing until an empty page so a lower provider row cap cannot hide rows.
+- POST `/api/food-purchases` creates, PATCH `/api/food-purchases/:id` edits and
+  DELETE `/api/food-purchases/:id` removes a purchase. Bodies use `description`,
+  integer `amount_cents` and `purchased_on`. Deletes require explicit confirmation.
+- PUT `/api/profile` sends only `{ weekly_food_budget: <euros as a JSON number> }`.
+  The backend's partial upsert preserves other profile fields. There is no second
+  budget store and no change to the existing Profile screen.
+
+The existing shared authentication hook still owns restoration, verification,
+focus/foreground, expiry and logout. Budget requests use the current verified
+bearer token, check stored session identity before and after I/O, and time out
+after ten seconds. Session/week scopes abort obsolete requests; old data and
+form drafts are hidden immediately on account changes or logout. Repeated presses
+cannot issue a second write while one is pending. Financial data is not persisted
+in a separate frontend cache.
+
+Success appears only after a valid successful backend response. Confirmed writes
+refresh both purchases and totals; failed inputs are retained. Uncertain writes
+reload server state before another attempt, without automatically repeating a
+POST. A lost creation response can still mean the purchase was recorded: inspect
+the refreshed list before adding again. If refreshing fails, writes stay blocked
+until Refresh budget or Retry loading budget succeeds. The usual Refresh action
+is a quiet text control; failed loads expose a clearly labelled retry button. HTTP 401 delegates to shared auth verification,
+with bounded retries; other API errors offer feedback and manual recovery.
+
+MVP limits: past/future weeks compare against the **current** Profile budget,
+not a saved historical target. The UI explicitly describes the target as repeating
+every week and compares past weeks against the currently configured target. There is no currency conversion, receipt upload,
+food catalogue association or automatic allocation from food consumed. The
+backend summary/list reads are not a frozen snapshot during concurrent edits;
+refresh after changes in another tab. Unsaved forms are local to this mounted
+screen and are not retained across reload or logout. Untouched purchase dates
+follow the selected week; explicitly entered dates and other unsaved add-form
+values survive week changes within the same login. Editing another week starts
+a fresh form.
+
+### Manual Expo Web verification
+
+With the existing backend environment and migration already configured, start two
+terminals from the repository root. These manual checks use real test-account data;
+the automated tests and local browser review use synthetic responses only.
+
+```powershell
+npm --prefix backend start
+```
+
+Ensure `frontend/.env.local` contains the existing
+`EXPO_PUBLIC_API_URL=http://localhost:3000`, preserving any other settings, then:
+
+```powershell
+npm --prefix frontend run web -- --port 8081
+```
+
+1. Open `http://localhost:8081`, log in and choose Dashboard > Budget. Confirm the
+   selected week/dates, purchase order and overview match the API. Open `/budget`
+   while logged out and confirm login protection.
+2. For an empty test account, verify the empty purchase state and unset budget.
+   Set a weekly budget of 60 euros; inspect PUT `/api/profile` and confirm it sends
+   only `weekly_food_budget: 60`. Confirm other saved Profile details still exist.
+3. Add `Test coffee` at `0.10` and `Test snack` at `0,20` with dates in the selected
+   week. Confirm integer payloads 10 and 20, and spending increases by exactly 0.30.
+   Refresh the page and leave/return through Dashboard: both records must persist.
+4. Edit an amount and description; confirm PATCH and updated totals. Change the
+   purchase date into the previous week; inspect both weeks and their totals.
+   Use Previous week/Next week/Current week and refresh a past-week URL.
+5. Delete a test purchase: first cancel, then confirm. Only confirmation sends a
+   DELETE. Confirm the list and total update immediately after the response.
+6. Record enough spending to exceed the budget. Check the over-budget label,
+   negative remaining value, amount over target and full progress bar. Set an
+   explicit zero target and verify it is distinct from an unset budget.
+7. Try blank description, `1.005`, negative amounts and `2026-02-30`. Confirm inline
+   validation sends no write. Test a long description and a narrow 320px viewport;
+   check wrapping, no horizontal overflow and usable controls at enlarged text.
+8. Throttle networking and double-press Save: expect one write. Block food-purchase
+   requests in DevTools to exercise errors, retained input and Refresh budget.
+   Block only GETs after a successful save: further writes must wait for recovery.
+9. Delay a read/save, log out, then use Back/Forward or log into another account.
+   No earlier purchase, budget or unsaved draft should appear. Check foreground
+   verification and expiry. Check Dashboard, Profile and Workouts still work.
+10. Remove only the test purchases created for these checks and restore the test
+    account's original budget if changed.
+
+### Physical iOS/Android verification
+
+Use Expo Go compatible with this project's SDK 57, or the team's existing compatible
+development build. No new application dependencies are needed. Phone and computer
+must be on the same private Wi-Fi network; `localhost` on the phone is the phone.
+
+1. Find the computer's LAN IPv4 address (`ipconfig` on Windows). Start the existing
+   backend with `npm --prefix backend start`. Open
+   `http://<COMPUTER_LAN_IP>:3000/api/health` in the phone browser to check reachability.
+   If blocked, check the network and allow the Node/backend and Metro ports on the
+   computer's private-network firewall. No Supabase key belongs in the frontend.
+2. Stop the web Expo server, then set the API URL for this terminal and start LAN
+   Metro (replace the example IP; this does not edit `.env.local`):
+
+   ```powershell
+   $env:EXPO_PUBLIC_API_URL = 'http://192.168.1.10:3000'
+   npm --prefix frontend start -- --lan --port 8081
+   ```
+
+3. Open the QR code in the compatible Expo Go app (iOS Camera or Android scanner)
+   or use the team's configured development-build flow. Log in and open Budget.
+4. Repeat add/edit/delete, budget changes, previous weeks, refresh/reopen and
+   logout/account isolation. Check decimal-comma input, entering date hyphens,
+   scrolling with the keyboard open, touch controls, inline deletion confirmation,
+   increased system text size and background/foreground authentication.
+5. Native apps do not use browser CORS; the existing backend CORS configuration
+   needs no change for native fetch. LAN addressing/firewall and the installed
+   Expo/runtime version still need real-device verification. A Metro tunnel alone
+   does not make a backend running at localhost reachable from the phone.
+6. When finished, clear the terminal-only API override and restart Expo for web:
+
+   ```powershell
+   Remove-Item Env:EXPO_PUBLIC_API_URL -ErrorAction SilentlyContinue
+   npm --prefix frontend run web -- --port 8081
+   ```
+
+Validation includes the complete Node frontend suite and TypeScript. A local
+headless Chrome review of the compiled Expo Web screen checked 1440px, 390px and
+320px layouts, long descriptions, and create/edit/confirmed-delete/budget-update
+interactions with synthetic API data, with no runtime errors or horizontal overflow.
+Physical-device keyboard/scrolling and real backend integration remain manual.
+The existing lint command still requires an ESLint configuration; no packages or
+lint configuration were added for this feature.
