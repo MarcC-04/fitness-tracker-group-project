@@ -3,6 +3,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Button from '../components/Button';
 import { colors } from '../constants/theme';
+import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
+import SessionStatus from '../components/SessionStatus';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -23,13 +25,21 @@ const features = [
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { session, checking, sessionError, retrySession } = useAuthenticatedSession(true);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (checking || session || sessionError) return;
+    let active = true;
     fetch(`${API_URL}/api/health`)
-      .then((res) => setBackendOk(res.ok))
-      .catch(() => setBackendOk(false));
-  }, []);
+      .then((res) => { if (active) setBackendOk(res.ok); })
+      .catch(() => { if (active) setBackendOk(false); });
+    return () => { active = false; };
+  }, [checking, session, sessionError]);
+
+  if (checking || session || sessionError) {
+    return <SessionStatus error={sessionError} onRetry={retrySession} />;
+  }
 
   return (
     <ScrollView contentContainerStyle={styles.container}>

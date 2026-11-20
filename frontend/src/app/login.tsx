@@ -41,7 +41,7 @@ export default function LoginScreen() {
           expires_at: data.session.expires_at,
           user: data.user,
         });
-        router.replace('/profile');
+        router.replace('/dashboard');
       } else if (res.status === 401) {
         setMessage("Incorrect email or password, or your email hasn't been confirmed yet.");
       } else if (res.status === 400) {

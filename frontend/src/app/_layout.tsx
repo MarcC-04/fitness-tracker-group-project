@@ -13,6 +13,8 @@ export default function RootLayout() {
       <Stack.Screen name="index" options={{ title: 'Fitness App' }} />
       <Stack.Screen name="signup" options={{ title: 'Sign up' }} />
       <Stack.Screen name="login" options={{ title: 'Log in' }} />
+      <Stack.Screen name="dashboard" options={{ title: 'Dashboard' }} />
+      <Stack.Screen name="workouts" options={{ title: 'Workouts' }} />
       <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
     </Stack>
   );
