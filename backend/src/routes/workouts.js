@@ -242,6 +242,25 @@ router.patch("/:workoutId/complete", queueWorkoutOperation(async (req, res) => {
         });
     }
 }, { completesWorkout: true }));
+// Summary history is bounded and scoped to the verified user.
+router.get("/", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+        const { data, error } = await supabase
+            .from("workouts")
+            .select("id, started_at, completed_at")
+            .eq("user_id", req.user.id)
+            .order("started_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(50);
+
+        if (error) throw error;
+
+        return res.status(200).json({ workouts: data ?? [] });
+    } catch {
+        return res.status(500).json({ error: "Unable to retrieve workout history." });
+    }
+});
 router.get("/:workoutId", async (req, res) => {
     const { workoutId } = req.params;
 

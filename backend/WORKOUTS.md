@@ -18,6 +18,7 @@ Base URL: `http://localhost:3000`. Replace path IDs with UUIDs returned by API.
 
 | Method | Path | JSON body | Success |
 | --- | --- | --- | --- |
+| GET | `/api/workouts` | None | 200: `{ workouts: [...] }` |
 | POST | `/api/workouts` | `{}` | 201: session |
 | POST | `/api/workouts/:workoutId/exercises` | `{"exerciseName":"benchpress","exerciseOrder":1}` | 201: exercise |
 | POST | `/api/workouts/:workoutId/exercises/:exerciseId/sets` | `{"setNumber":1,"reps":10,"weight":40}` | 201: set |
@@ -28,6 +29,75 @@ Start a session, keep the `id`, add an exercise, then use the exercise `id` to l
 
 Responses use snake_case. Retrieved sessions contain `workout_exercises`, each with `workout_sets`. Sort these arrays by `exercise_order` and `set_number` when displaying them.
 
+## Workout history
+
+`GET /api/workouts` requires `Authorization: Bearer <access_token>` and returns
+only the verified user's most recent 50 sessions. It includes completed and
+unfinished sessions; `completed_at: null` means the workout is still open.
+The fixed order is `started_at DESC, id DESC`, so equal start timestamps have
+a deterministic order. The limit is applied in the database after filtering and
+ordering. Pagination is not implemented; query/body `user_id` and `limit` values
+cannot override ownership or the limit.
+
+Success is HTTP 200 with this envelope (example values):
+
+```json
+{
+  "workouts": [
+    {
+      "id": "00000000-0000-0000-0000-000000000010",
+      "started_at": "2026-11-20T12:00:00Z",
+      "completed_at": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000020",
+      "started_at": "2026-11-19T12:00:00Z",
+      "completed_at": "2026-11-19T13:00:00Z"
+    }
+  ]
+}
+```
+
+An empty history returns `{ "workouts": [] }`. Only `id`, `started_at`, and
+`completed_at` are selected. Retrieve exercises and sets separately through the
+unchanged `GET /api/workouts/:workoutId` route, which returns an unwrapped object.
+
+Missing/invalid/expired tokens return 401 before database access. Authentication
+rate limits and service outages retain the existing 429/503 responses. Database
+failures return 500 with `{ "error": "Unable to retrieve workout history." }`.
+History responses use `Cache-Control: no-store`. No SQL migration is required.
+
+### Short live verification (run manually)
+
+Start the configured backend from the repository root in one terminal:
+
+```sh
+npm --prefix backend start
+```
+
+In PowerShell, use a valid access token from an existing test account's login:
+
+```powershell
+$api = 'http://localhost:3000'
+$headers = @{ Authorization = 'Bearer <ACCESS_TOKEN>' }
+$history = Invoke-RestMethod -Uri "$api/api/workouts" -Headers $headers
+$history | ConvertTo-Json -Depth 5
+if ($history.workouts.Count -gt 0) {
+    $workoutId = $history.workouts[0].id
+    Invoke-RestMethod -Uri "$api/api/workouts/$workoutId" -Headers $headers | ConvertTo-Json -Depth 10
+}
+curl.exe -i "$api/api/workouts"
+```
+
+Expect at most 50 summaries in descending start-time order (descending UUID for
+ties), a normal detail object for an owned ID, and 401 for the final unauthenticated
+request. Repeat history retrieval with a second account's token; each must see
+only its own sessions. An account without workouts should receive an empty array.
+These verification requests do not create or complete workouts.
+
+Automated history tests mock the database and assert the selected columns,
+verified-user filter, ordering clauses, fixed limit and JSON responses. Database
+ordering itself is checked by the manual verification above.
 ## Validation and completion
 
 - Exercise names accept words only with no whitespace or digits and punctuation, and are forced to uppercase.
@@ -81,4 +151,4 @@ queued saves and independent workouts using separate connections. The database i
 and its test data removed afterwards. Run this check explicitly when changing the locking SQL.
 
 ## Future Work
-Future tasks to be completed for workout logging are, allowing users to edit sets, allowing users to list past workouts, allowing users to create and use locally saved templates and creating progress graphs.
+Future tasks to be completed for workout logging are, allowing users to edit sets, allowing users to create and use locally saved templates and creating progress graphs.
