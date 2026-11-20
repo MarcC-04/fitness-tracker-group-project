@@ -76,36 +76,107 @@ can remain valid until expiry. The frontend must clear its own stored session on
 successful logout. This feature does not promise immediate access-token
 invalidation or add a token blacklist.
 
-## Profile API
+## Profile API (US4)
 
 ### GET /api/profile
 
-Send `Authorization: Bearer <access_token>`. Returns the verified user's
-`id`, `email`, `display_name`, `height_cm`, `weight_kg`,
-`daily_calorie_goal`, and `weekly_food_budget`. Profile fields are `null` when
-the user does not yet have a row. The user ID always comes from the verified
-token; query parameters cannot select another user's profile.
+Send `Authorization: Bearer <access_token>`. Returns 200 with
+`{ "profile": { ... } }`, containing the verified user's `id`, `email`,
+`display_name`, `height_cm`, `weight_kg`, `daily_calorie_goal`,
+`weekly_food_budget`, `goal`, `level`, and `age`.
+
+Unset profile fields are `null`, including the new fitness fields on existing
+profiles. A user without a profile row also receives 200 with nullable profile
+fields. Identity always comes from the verified token; query parameters cannot
+select another user's profile.
 
 ### PUT /api/profile
 
 Send the same authorization header and a JSON object containing at least one of:
 
-- `display_name`: non-empty string, at most 50 characters
-- `height_cm`: number from 50 through 300
-- `weight_kg`: number from 20 through 500
-- `daily_calorie_goal`: whole number from 500 through 10000
-- `weekly_food_budget`: number from 0 through 100000
+| Field | Accepted value |
+| --- | --- |
+| `display_name` | Non-empty string, trimmed, at most 50 characters |
+| `height_cm` | Number from 50 through 300 |
+| `weight_kg` | Number from 20 through 500 |
+| `daily_calorie_goal` | Whole number from 500 through 10000 |
+| `weekly_food_budget` | Number from 0 through 100000 |
+| `goal` | Exactly `Lose weight`, `Build muscle`, or `Get fitter` |
+| `level` | Exactly `Beginner`, `Intermediate`, or `Advanced` |
+| `age` | Whole number from 13 through 100 |
 
-Unknown fields are ignored. The user ID is taken from the verified token, not
-the request body. Requests without any supported field and invalid field values
-return 400. Profile responses use `Cache-Control: no-store`; database errors
-return a generic 500.
+`goal` and `level` use the existing frontend state names and option labels.
+Frontend `height` and `weight` map to `height_cm` and `weight_kg`.
+Convert numeric text inputs to JSON numbers; age must be a whole number even
+though the current frontend's generic numeric check also accepts fractions.
+The existing height/weight API ranges are preserved.
 
-The configured Supabase project must have a `profiles` table with `id`,
-`display_name`, `height_cm`, `weight_kg`, `daily_calorie_goal`,
-`weekly_food_budget`, and `updated_at` columns. `id` must match the Supabase Auth
-user UUID. This backend integration does not include a database migration, so
-add or verify that table in the target project separately.
+Updates may contain only the fields being changed. Omitted fields on existing
+rows are preserved. Unknown fields are ignored, and body `id`, `user_id`, or
+`email` cannot change the verified identity. Explicit `null` values are rejected;
+omit fields that have not been filled in. The route upserts a profile for new users.
+
+For example, send this JSON to `PUT /api/profile`:
+
+```json
+{
+  "display_name": "Sean",
+  "height_cm": 180,
+  "weight_kg": 75,
+  "goal": "Build muscle",
+  "level": "Beginner",
+  "age": 25
+}
+```
+
+A successful PUT and subsequent GET return the same envelope, for example:
+
+```json
+{
+  "profile": {
+    "id": "<verified-user-uuid>",
+    "email": "sean@example.com",
+    "display_name": "Sean",
+    "height_cm": 180,
+    "weight_kg": 75,
+    "daily_calorie_goal": null,
+    "weekly_food_budget": null,
+    "goal": "Build muscle",
+    "level": "Beginner",
+    "age": 25
+  }
+}
+```
+
+Invalid fields or requests without a supported field return 400 with a JSON
+`error`, e.g. `{"error":"age must be a whole number between 13 and 100."}`.
+Missing/invalid/expired tokens return 401. Authentication service failures retain
+their existing 429/503 handling. Database errors and unexpected database exceptions
+return 500 with `{"error":"Could not access the profile. Please try again later."}`.
+Profile responses use `Cache-Control: no-store`.
+
+### Database setup for US4
+
+The existing `public.profiles` table must already have `id`, `display_name`,
+`height_cm`, `weight_kg`, `daily_calorie_goal`, `weekly_food_budget`, and
+`updated_at`. Its `id` must match the Supabase Auth UUID and support the existing
+upsert on that primary key. The repository has no base profile-table creation
+script; verify that prerequisite in the intended project before applying this change.
+
+Review and manually apply [sql/profile-fitness-fields.sql](sql/profile-fitness-fields.sql)
+once in the Supabase SQL Editor, using the table owner/admin role, before deploying
+the updated API. Do not run the unrelated workout table-creation scripts.
+
+The migration adds nullable `goal`, `level`, and `age` columns with matching
+value constraints. It preserves existing records and columns, adds no defaults or
+backfill, and leaves current permissions/RLS unchanged. It also requests a PostgREST
+schema-cache reload. It is a one-time migration; a second application will report
+duplicate columns. No migration is run by the backend automatically.
+
+After applying it, manually verify that an existing profile returns null for the
+new fields, then PUT and GET valid fitness values and confirm other fields remain
+intact. Automated tests mock the database and do not validate the live schema.
+Frontend Profile persistence is still a separate change.
 
 ## Food logging API
 
