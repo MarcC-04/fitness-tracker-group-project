@@ -2,6 +2,7 @@ import express from "express";
 import { validateExerciseName, validateSets } from "../workoutAuth.js";
 import { supabase } from "../supabase.js";
 import { requireAuth } from "../auth.js";
+import { queueWorkoutOperation } from "../workoutQueue.js";
 
 const router = express.Router();
 router.use(requireAuth);
@@ -41,7 +42,7 @@ router.post("/", async (req, res) => {
         });
     }
 });
-router.post("/:workoutId/exercises", async (req, res) => {
+router.post("/:workoutId/exercises", queueWorkoutOperation(async (req, res) => {
     const { workoutId } = req.params;
     const { exerciseName, exerciseOrder } = req.body ?? {};
 
@@ -89,6 +90,12 @@ router.post("/:workoutId/exercises", async (req, res) => {
             })
             .select();
 
+        if (error?.code === "PT409") {
+            return res.status(409).json({
+                error: "Workout is already completed."
+            });
+        }
+
         if (error?.code === "23505") {
             return res.status(409).json({
                 error: "Exercise order already exists for this workout."
@@ -105,8 +112,8 @@ router.post("/:workoutId/exercises", async (req, res) => {
             error: "Unable to add exercise."
         });
     }
-});
-router.post("/:workoutId/exercises/:exerciseId/sets", async (req, res) => {
+}));
+router.post("/:workoutId/exercises/:exerciseId/sets", queueWorkoutOperation(async (req, res) => {
     const { workoutId, exerciseId } = req.params;
     const { setNumber, reps, weight } = req.body ?? {};
 
@@ -156,6 +163,12 @@ router.post("/:workoutId/exercises/:exerciseId/sets", async (req, res) => {
             })
             .select();
 
+        if (error?.code === "PT409") {
+            return res.status(409).json({
+                error: "Workout is already completed."
+            });
+        }
+
         if (error?.code === "23505") {
             return res.status(409).json({
                 error: "Set number already exists for this exercise."
@@ -172,8 +185,8 @@ router.post("/:workoutId/exercises/:exerciseId/sets", async (req, res) => {
             error: "Unable to log set."
         });
     }
-});
-router.patch("/:workoutId/complete", async (req, res) => {
+}));
+router.patch("/:workoutId/complete", queueWorkoutOperation(async (req, res) => {
     const { workoutId } = req.params;
 
     try {
@@ -200,6 +213,7 @@ router.patch("/:workoutId/complete", async (req, res) => {
             });
         }
 
+        // This update waits for inserts holding the same workout row lock.
         const { data, error } = await supabase
             .from("workouts")
             .update({
@@ -227,7 +241,7 @@ router.patch("/:workoutId/complete", async (req, res) => {
             error: "Unable to complete workout."
         });
     }
-});
+}, { completesWorkout: true }));
 router.get("/:workoutId", async (req, res) => {
     const { workoutId } = req.params;
 
