@@ -3,6 +3,13 @@ import * as SecureStore from 'expo-secure-store';
 
 const KEY = 'auth_session';
 let sessionGeneration = 0;
+const sessionClearListeners = new Set<() => void>();
+
+// A logout may finish after its screen blurs. Notify the currently focused guard.
+export function subscribeToSessionClear(listener: () => void) {
+  sessionClearListeners.add(listener);
+  return () => { sessionClearListeners.delete(listener); };
+}
 let storageOperations: Promise<unknown> = Promise.resolve();
 
 // Keep native read/compare/delete operations ordered with new login writes.
@@ -143,6 +150,10 @@ export function clearSession(expected?: { access_token: string; generation: numb
     }
     await removeStoredSession();
     // A login queued during native deletion will write afterwards; don't navigate over it.
-    return !expected || expected.generation === sessionGeneration;
+    const cleared = !expected || expected.generation === sessionGeneration;
+    if (cleared) {
+      for (const listener of sessionClearListeners) listener();
+    }
+    return cleared;
   });
 }
