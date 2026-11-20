@@ -6,6 +6,7 @@ import workoutsRouter from "./routes/workouts.js";
 import registerRouter from "./routes/register.js";
 import foodsRouter from "./routes/foods.js";
 import foodLogsRouter from "./routes/foodLogs.js";
+import foodPurchasesRouter from "./routes/foodPurchases.js";
 import authRouter from "./routes/auth.js";
 import profileRouter from "./routes/profile.js";
 
@@ -37,10 +38,11 @@ app.use("/api/profile", profileRouter);
 // Food tracking routes
 app.use("/api/foods", foodsRouter);
 app.use("/api/food-logs", foodLogsRouter);
+app.use("/api/food-purchases", foodPurchasesRouter);
 
 // JSON parsing happens before the router. Avoid leaking parser diagnostics from
-// auth and profile requests, which may contain sensitive request data.
-app.use(["/api/auth", "/api/profile"], (error, req, res, next) => {
+// auth, profile and purchase requests, which may contain sensitive request data.
+app.use(["/api/auth", "/api/profile", "/api/food-purchases"], (error, req, res, next) => {
     if (error.type === "entity.parse.failed") {
         return res.set("Cache-Control", "no-store").status(400).json({
             error: "Invalid JSON request body.",

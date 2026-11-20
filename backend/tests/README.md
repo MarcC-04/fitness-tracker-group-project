@@ -32,3 +32,8 @@ concurrent users' isolated creates/reads/totals, date boundaries, joined food
 responses, nutrient scaling and rounding, empty days, database-error envelopes,
 private-response cache headers and Expo Web preflight. These tests never contact
 the configured Supabase project; live schema/foreign-key/RLS checks are separate.
+
+Food-purchase coverage includes CRUD, verified ownership and cross-user isolation,
+calendar dates/Monday-Sunday weeks, paginated history, complete weekly totals,
+cent arithmetic, current Profile budget conversion/unset budgets, validation and
+sanitized database failures. See ../FOOD_PURCHASES.md for migration and manual checks.
