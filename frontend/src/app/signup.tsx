@@ -1,18 +1,23 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
 
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
+
 type Errors = { email?: string; password?: string; confirm?: string };
 
 export default function SignupScreen() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
+  const [isError, setIsError] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   function validate(): Errors {
     const found: Errors = {};
@@ -22,15 +27,39 @@ export default function SignupScreen() {
     return found;
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const found = validate();
     setErrors(found);
-    if (Object.keys(found).length > 0) {
-      setMessage('');
-      return;
+    setMessage('');
+    if (Object.keys(found).length > 0) return;
+
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+
+      if (res.status === 202) {
+        setIsError(false);
+        setMessage('Registration request received. If confirmation is required, check your email before logging in.');
+      } else if (res.status === 400) {
+        setIsError(true);
+        setMessage('Please check your email and password and try again.');
+      } else if (res.status === 429) {
+        setIsError(true);
+        setMessage('Too many attempts. Please wait a minute and try again.');
+      } else {
+        setIsError(true);
+        setMessage('Sign up is unavailable right now. Please try again later.');
+      }
+    } catch {
+      setIsError(true);
+      setMessage("Can't reach the server. Is the backend running?");
+    } finally {
+      setLoading(false);
     }
-    // TODO: send email and password to Cian's register endpoint once it's ready
-    setMessage('Looks good! Your account will be created once the backend is connected.');
   }
 
   return (
@@ -63,8 +92,19 @@ export default function SignupScreen() {
         error={errors.confirm}
       />
 
-      <Button title="Sign up" onPress={handleSubmit} />
-      {message ? <Text style={styles.success}>{message}</Text> : null}
+      <Button
+        title={loading ? 'Creating account...' : 'Sign up'}
+        onPress={handleSubmit}
+        disabled={loading}
+      />
+
+      {message ? (
+        <Text style={isError ? styles.error : styles.success}>{message}</Text>
+      ) : null}
+
+      {message && !isError ? (
+        <Button title="Go to Log in" variant="secondary" onPress={() => router.push('/login')} />
+      ) : null}
 
       <Text style={styles.footer}>
         Already have an account?{' '}
@@ -78,6 +118,7 @@ const styles = StyleSheet.create({
   container: { padding: 24, gap: 16, width: '100%', maxWidth: 480, alignSelf: 'center' },
   title: { fontSize: 26, fontWeight: '700', color: colors.text },
   success: { color: colors.success, fontSize: 15 },
+  error: { color: colors.error, fontSize: 15 },
   footer: { fontSize: 15, color: colors.muted, textAlign: 'center' },
   link: { color: colors.primary, fontWeight: '600' },
 });
