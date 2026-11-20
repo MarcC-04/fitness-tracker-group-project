@@ -1,0 +1,113 @@
+import { getSession, getSessionGeneration, isSessionExpired, Session } from './session';
+
+export type WorkoutSummary = { id: string; started_at: string; completed_at: string | null };
+export type WorkoutSet = { id: string; set_number: number; reps: number; weight: number };
+export type WorkoutExercise = {
+  id: string; exercise_name: string; exercise_order: number; workout_sets: WorkoutSet[];
+};
+export type Workout = WorkoutSummary & { workout_exercises: WorkoutExercise[] };
+export const isWorkoutId = (value: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+
+export class WorkoutError extends Error {
+  constructor(message: string, readonly status = 0) { super(message); }
+}
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WorkoutError('Invalid workout response.');
+  return value as Record<string, unknown>;
+}
+function id(value: unknown): string {
+  if (typeof value !== 'string' || !isWorkoutId(value)) throw new WorkoutError('Invalid workout response.');
+  return value;
+}
+function date(value: unknown): string {
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new WorkoutError('Invalid workout response.');
+  return value;
+}
+function positiveInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new WorkoutError('Invalid workout response.');
+  return value;
+}
+export function summary(value: unknown): WorkoutSummary {
+  const row = record(value);
+  return { id: id(row.id), started_at: date(row.started_at),
+    completed_at: row.completed_at === null ? null : date(row.completed_at) };
+}
+export function history(value: unknown): WorkoutSummary[] {
+  const rows = record(value).workouts;
+  if (!Array.isArray(rows)) throw new WorkoutError('Invalid workout history response.');
+  return rows.map(summary); // Preserve the API's newest-first order.
+}
+export function detail(value: unknown, expectedId: string): Workout {
+  const row = record(value), base = summary(row);
+  if (base.id.toLowerCase() !== expectedId.toLowerCase() || !Array.isArray(row.workout_exercises)) {
+    throw new WorkoutError('Invalid workout response.');
+  }
+  const exercises = row.workout_exercises.map((value): WorkoutExercise => {
+    const exercise = record(value);
+    if (typeof exercise.exercise_name !== 'string' || !Array.isArray(exercise.workout_sets)) {
+      throw new WorkoutError('Invalid workout response.');
+    }
+    const sets = exercise.workout_sets.map((value): WorkoutSet => {
+      const set = record(value);
+      if (typeof set.weight !== 'number' || !Number.isFinite(set.weight) || set.weight < 0) {
+        throw new WorkoutError('Invalid workout response.');
+      }
+      return { id: id(set.id), set_number: positiveInteger(set.set_number),
+        reps: positiveInteger(set.reps), weight: set.weight };
+    }).sort((a, b) => a.set_number - b.set_number);
+    return { id: id(exercise.id), exercise_name: exercise.exercise_name,
+      exercise_order: positiveInteger(exercise.exercise_order), workout_sets: sets };
+  }).sort((a, b) => a.exercise_order - b.exercise_order);
+  return { ...base, workout_exercises: exercises };
+}
+export function createdWorkout(value: unknown, userId: string): WorkoutSummary {
+  const row = record(value);
+  if (row.user_id !== userId) throw new WorkoutError('Invalid workout owner.');
+  return summary(row);
+}
+export function savedEntry(value: unknown) {
+  id(record(value).id);
+}
+
+// Express is the only data source. Check stored login identity before and after I/O.
+export async function workoutRequest(
+  session: Session, generation: number, parentSignal: AbortSignal,
+  path = '', method = 'GET', body?: object,
+): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  const cancel = () => { clearTimeout(timer); controller.abort(); };
+  parentSignal.addEventListener('abort', cancel);
+  const checkLogin = async () => {
+    const saved = await getSession();
+    if (generation !== getSessionGeneration() || saved?.access_token !== session.access_token || isSessionExpired(session)) {
+      throw new WorkoutError('Your session needs to be verified again.', 401);
+    }
+    if (parentSignal.aborted || controller.signal.aborted) throw new WorkoutError('Request cancelled.');
+  };
+  try {
+    await checkLogin();
+    const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/workouts${path}`, {
+      method, signal: controller.signal,
+      headers: { Authorization: `Bearer ${session.access_token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (res.status === 401) throw new WorkoutError('Your session needs to be verified again.', 401);
+    if (res.status < 200 || res.status >= 300) {
+      const data = await res.json().catch(() => null);
+      throw new WorkoutError(typeof data?.error === 'string' ? data.error :
+        res.status === 429 ? 'Too many requests. Please wait and try again.' :
+          'Workouts are unavailable. Please try again.', res.status);
+    }
+    const data: unknown = await res.json();
+    await checkLogin();
+    return data;
+  } catch (error) {
+    if (error instanceof WorkoutError) throw error;
+    throw new WorkoutError('Unable to reach the workout service. Please try again.');
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener('abort', cancel);
+  }
+}

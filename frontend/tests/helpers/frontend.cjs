@@ -1,0 +1,234 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+
+// Exercise the actual TS/TSX with in-memory storage, HTTP, clock and lifecycle adapters.
+// No native runtime, accounts, environment files or external requests are used.
+const compiled = new Map();
+const Button = () => null;
+const TextField = () => null;
+function load(file, dependencies, globals) {
+  if (!compiled.has(file)) {
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', file), 'utf8');
+    compiled.set(file, ts.transpileModule(source, { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+    } }).outputText);
+  }
+  const mod = { exports: {} };
+  vm.runInNewContext(compiled.get(file), {
+    exports: mod.exports, module: mod,
+    require(id) {
+      if (id in dependencies) return dependencies[id];
+      if (id === 'react/jsx-runtime') return require(id);
+      throw new Error(`Unexpected test import: ${id}`);
+    },
+    process: { env: { EXPO_PUBLIC_API_URL: 'https://backend.invalid' } },
+    AbortController,
+    ...globals,
+  }, { filename: file });
+  return mod.exports;
+}
+const flush = () => new Promise(resolve => setImmediate(resolve));
+function nodes(tree) {
+  if (Array.isArray(tree)) return tree.flatMap(nodes);
+  if (!tree || typeof tree !== 'object') return [];
+  if (typeof tree.type === 'function' && tree.type !== Button && tree.type !== TextField) {
+    return nodes(tree.type(tree.props));
+  }
+  return [tree, ...nodes(tree.props?.children)];
+}
+function text(tree) {
+  if (Array.isArray(tree)) return tree.map(text).join(' ');
+  if (typeof tree === 'string' || typeof tree === 'number') return String(tree);
+  if (tree && typeof tree.type === 'function' && tree.type !== Button && tree.type !== TextField) {
+    return text(tree.type(tree.props));
+  }
+  return tree && typeof tree === 'object' ? text(tree.props?.children) : '';
+}
+function response(status, body = {}) { return { status, json: async () => body }; }
+function deferred() {
+  let resolve;
+  const promise = new Promise(r => { resolve = r; });
+  return { promise, resolve };
+}
+// Keep navigation history separate from the current stack, so a replace cannot
+// pass a dismissal test just because both methods received the same pathname.
+function createRouter(initialStack) {
+  const stack = [...initialStack], routes = [];
+  return {
+    stack, routes,
+    push(value) { routes.push(value); stack.push(value); },
+    replace(value) { routes.push(value); stack.splice(stack.length - 1, 1, value); },
+    dismissTo(value) {
+      routes.push(value);
+      const index = stack.lastIndexOf(value);
+      if (index === -1) stack.splice(stack.length - 1, 1, value);
+      else stack.splice(index + 1);
+    },
+    back() { if (stack.length > 1) stack.pop(); },
+  };
+}
+function fixture(platform = 'web') {
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], allRequests: [], timers: new Map(),
+    failRead: false, failWrite: false, failRemove: false };
+  let nextTimer = 0;
+  class Clock extends Date { static now() { return f.now; } }
+  const globals = {
+    Date: Clock,
+    setTimeout(fn, delay) { const id = ++nextTimer; f.timers.set(id, { fn, at: f.now + delay }); return id; },
+    clearTimeout(id) { f.timers.delete(id); },
+    fetch: async (url, options) => {
+      const call = { url, ...options };
+      f.allRequests.push(call);
+      // Existing auth regressions count auth requests; profile traffic has its own log.
+      if (url.endsWith('/api/profile')) {
+        f.profileRequests.push(call);
+        return f.handleProfileRequest(url, options);
+      }
+      if (url.includes('/api/workouts')) {
+        f.workoutRequests.push(call);
+        return f.handleWorkoutRequest(url, options);
+      }
+      f.requests.push(call);
+      return f.handleRequest(url, options);
+    },
+  };
+  f.user = { id: 'verified-id', email: 'verified@example.com' };
+  f.saved = () => ({ access_token: 'synthetic-token', expires_at: f.now / 1000 + 60,
+    user: { id: 'cached-id', email: 'cached@example.com' } });
+  f.handleRequest = async () => response(200, { user: f.user });
+  f.handleWorkoutRequest = async () => response(200, { workouts: [] });
+  f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
+  f.handleProfileRequest = async (url, options) => {
+    if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
+    return response(200, { profile: { id: f.user.id, ...f.profile } });
+  };
+  const storage = {
+    getItem() { if (f.failRead) throw new Error('Storage read failed'); return f.raw; },
+    setItem(key, value) { assert.equal(key, 'auth_session'); if (f.failWrite) throw new Error('Storage write failed'); f.raw = value; },
+    removeItem() { f.removed++; if (f.failRemove) throw new Error('Storage delete failed'); f.raw = null; },
+  };
+  f.nativeRead = async () => storage.getItem();
+  f.nativeWrite = async (key, value) => storage.setItem(key, value);
+  f.nativeDelete = async () => storage.removeItem();
+  f.api = load('src/lib/session.ts', {
+    'react-native': { Platform: { OS: platform } },
+    'expo-secure-store': {
+      getItemAsync: () => f.nativeRead(),
+      setItemAsync: (key, value) => f.nativeWrite(key, value),
+      deleteItemAsync: () => f.nativeDelete(),
+    },
+  }, { ...globals, localStorage: storage });
+  f.advance = async (ms, fire = true) => {
+    const target = f.now + ms;
+    if (fire) {
+      while (true) {
+        const next = [...f.timers].filter(([, timer]) => timer.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!next) break;
+        f.now = next[1].at; f.timers.delete(next[0]); next[1].fn(); await flush();
+      }
+    }
+    f.now = target;
+    await flush();
+  };
+  f.screen = (file = 'profile', router = createRouter([file === 'index' ? '/' : '/' + file]), initialParams = {}) => {
+    let state = [], cursor = 0, focus, cleanup, listener, runningFocus, focused = false, effects = [];
+    const routes = router.routes;
+    let driver, renderPending = false, params = initialParams;
+    function scheduleRender() {
+      if (renderPending) return;
+      renderPending = true;
+      queueMicrotask(() => { renderPending = false; driver?.render(); });
+    }
+    const screenRouter = { ...router, replace(value) {
+      router.replace(value);
+      if (value === '/workouts') { params = {}; scheduleRender(); }
+      else if (value && typeof value === 'object' && value.pathname === '/workouts') {
+        params = value.params ?? {}; scheduleRender();
+      }
+    } };
+    const hooks = {
+      useState(initial) { const i = cursor++; if (!(i in state)) state[i] = initial;
+        return [state[i], value => {
+          const next = typeof value === 'function' ? value(state[i]) : value;
+          if (!Object.is(next, state[i])) { state[i] = next; scheduleRender(); }
+        }]; },
+      useRef(initial) { const i = cursor++; if (!(i in state)) state[i] = { current: initial }; return state[i]; },
+      useCallback(fn, deps) {
+        const i = cursor++;
+        if (!state[i] || deps.some((v, n) => v !== state[i].deps[n])) state[i] = { fn, deps };
+        return state[i].fn;
+      },
+      useEffect(fn, deps) {
+        const i = cursor++;
+        if (!state[i] || deps.some((v, n) => v !== state[i].deps[n])) {
+          const previous = state[i]; state[i] = { deps };
+          effects.push(() => { previous?.cleanup?.(); state[i].cleanup = fn(); });
+        }
+      },
+    };
+    const native = { AppState: { addEventListener(event, fn) { assert.equal(event, 'change'); listener = fn;
+      return { remove() { listener = undefined; } }; } },
+      Pressable: 'press', ScrollView: 'scroll', Text: 'text', View: 'view', StyleSheet: { create: x => x } };
+    const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link' };
+    const authentication = load('src/hooks/useAuthenticatedSession.ts', {
+      react: hooks, 'react-native': native, 'expo-router': routing, '../lib/session': f.api,
+    }, globals);
+    const profileHook = load('src/hooks/useProfile.ts', {
+      react: hooks, '../lib/session': f.api,
+    }, globals);
+    const workoutApi = load('src/lib/workouts.ts', { './session': f.api }, globals);
+    const workoutHook = load('src/hooks/useWorkouts.ts', {
+      react: hooks, '../lib/session': f.api, '../lib/workouts': workoutApi,
+    }, globals);
+    const SessionStatus = load('src/components/SessionStatus.tsx', {
+      'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
+    }, globals).default;
+    const Screen = load(`src/app/${file}.tsx`, {
+      react: hooks, 'react-native': native, 'expo-router': routing,
+      '../components/Button': Button, '../components/TextField': TextField,
+      '../components/SessionStatus': SessionStatus,
+      '../constants/theme': { colors: {} }, '../lib/session': f.api,
+      '../hooks/useAuthenticatedSession': authentication,
+      '../hooks/useProfile': profileHook,
+      '../hooks/useWorkouts': workoutHook,
+    }, globals).default;
+    driver = {
+      routes, router: screenRouter,
+      params: () => params,
+      setParams(value) { params = value; scheduleRender(); },
+      buttons() { return nodes(driver.render()).filter(n => n.type === Button).map(n => n.props); },
+      render() {
+        cursor = 0; const tree = Screen();
+        if (focused && focus !== runningFocus) { cleanup?.(); runningFocus = focus; cleanup = focus(); }
+        const pendingEffects = effects; effects = []; pendingEffects.forEach(run => run());
+        return tree;
+      },
+      focus() { focused = true; cleanup?.(); runningFocus = focus; cleanup = focus(); },
+      blur() { focused = false; cleanup?.(); cleanup = undefined; driver.render(); },
+      appState(value) { listener?.(value); },
+      button(title) { const button = nodes(driver.render()).find(n => n.type === Button && n.props.title === title);
+        assert.ok(button, `Missing button ${title}`); return button.props; },
+      field(label) {
+        const node = nodes(driver.render()).find(n => n.type === TextField && n.props.label === label);
+        assert.ok(node, 'Missing field ' + label); return node.props;
+      },
+      option(value) {
+        const node = nodes(driver.render()).find(n => n.type === 'press' && text(n) === value);
+        assert.ok(node, 'Missing option ' + value); return node.props;
+      },
+      fill(email = 'test@example.com') { for (const node of nodes(driver.render()).filter(n => n.type === TextField)) {
+        node.props.onChangeText(node.props.label === 'Email' ? email : 'password123'); } },
+      text() { return text(driver.render()); },
+    };
+    driver.render();
+    return driver;
+  };
+  f.restore = async (file = 'profile', router, params) => { const screen = f.screen(file, router, params); screen.focus(); await flush(); return screen; };
+  return f;
+}
+
+module.exports = { test, assert, fixture, response, deferred, flush, createRouter };
