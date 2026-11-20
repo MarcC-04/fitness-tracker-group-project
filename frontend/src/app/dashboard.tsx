@@ -26,7 +26,7 @@ export default function DashboardScreen() {
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Workouts</Text>
-        <Text style={styles.subtitle}>Workout logging and history are coming soon.</Text>
+        <Text style={styles.subtitle}>Log exercises and sets, resume a workout, or view recent sessions.</Text>
         <Button title="Workouts" variant="secondary" onPress={() => router.push('/workouts')} disabled={loggingOut} />
       </View>
 

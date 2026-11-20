@@ -17,8 +17,8 @@ files. Device/browser smoke tests are still needed for real storage and navigati
 
 Login opens Dashboard. Opening Home with a saved session waits for `/api/auth/me`
 verification, then opens Dashboard without showing signup/login actions first.
-Dashboard links to Profile and an informational Workouts screen; workout logging
-and history remain separate work. Profile loading and saving use the Express API.
+Dashboard links to Profile and Workouts. Profile persistence and workout history/logging
+use the existing Express APIs.
 
 `src/hooks/useAuthenticatedSession.ts` shares the original Profile verification,
 focus/foreground checks, timeout, expiry, retry and conditional logout handling.
@@ -63,3 +63,74 @@ Manual browser checks (with the backend running and your test account):
    with a second account and confirm the previous account's values do not appear.
 
 Automated tests use mocked Express responses and storage and perform no live writes.
+
+## Workout logging and history
+
+Dashboard > Workouts opens the latest 50 session summaries in API order, with
+local date/time and ongoing/completed labels. History can be refreshed; ongoing
+workouts can be resumed and completed workouts viewed without edit controls.
+Selecting or starting a workout puts its ID in `/workouts?workoutId=<uuid>`.
+Refresh reloads that session from Express. Use Workout history to return to the list.
+
+The active view adds exercises, logs numeric reps/weight for individual sets,
+and completes the workout. Exercise names accept ASCII letters only, e.g.
+`BenchPress`; no spaces or digits. Reps are positive whole numbers. Weight is a
+finite number >= 0 kg; use 0 for an unweighted set. Exercise and set positions
+continue from the largest server-returned position; recorded data displays in
+position order. Completed workouts are read-only.
+
+All six existing workout endpoint types are used through Express, with the
+current verified bearer token. The existing shared auth hook handles restoration,
+foreground checks, expiry and logout. Account/workout scopes, stored-token checks
+and cancelled requests prevent older responses from replacing current data.
+
+Only one write runs at a time. Successful writes and uncertain/conflicting writes
+are followed by a fresh read. Known exercise/set positions are reconciled so a
+lost response does not automatically repeat a save. If that read also fails,
+writes stay disabled until Reload workout succeeds. Inputs remain after failed
+saves. Requests time out after ten seconds; no mutation is automatically retried.
+
+MVP limitations:
+- History is capped at 50; no pagination, statistics, templates or editing/deleting.
+- The backend has no idempotency key for starting a workout. If the start response
+  is lost, recent history is refreshed and the UI asks the user to check ongoing
+  sessions before starting another. A delayed server commit cannot be ruled out.
+- Unsaved form text is local to the current mounted screen; refresh restores
+  recorded server data. Cancelling a request cannot undo a server-side commit.
+
+### Workout browser smoke checks
+
+Start the configured backend and Expo Web without installing anything:
+
+```sh
+npm --prefix backend start
+npm --prefix frontend run web -- --port 8081
+```
+
+Run these in separate terminals. Use your existing test accounts, then:
+1. Log in and open Dashboard > Workouts. Verify existing dates/statuses, the
+   50-session notice and the empty-state message for an account without sessions.
+2. Click Start workout once. Check POST /api/workouts returns 201 and the URL
+   receives the returned workout ID. Reload the page; it should remain ongoing.
+3. Enter `Bench Press` and try Add exercise: validation should block the request.
+   Enter `BenchPress`, add it, then add `Squat`; check ordering and uppercase names.
+4. Log 10 reps at 40 kg, then a second set at 42.5 kg. Try 0 kg for an unweighted
+   set. Fractional/zero reps and negative/blank weight should be blocked.
+5. Throttle requests in DevTools and press a save button repeatedly. It should
+   disable during saving and issue one write. Input clears only when saved.
+6. Use Workout history, resume the ongoing session, then refresh. Recorded
+   exercises and sets should remain. Log out/in and resume it from history.
+7. Complete the workout. Wait for confirmation; exercise/set/completion controls
+   should disappear. Return to history, open View details and confirm read-only data.
+8. Block `*/api/workouts*` in DevTools. Check load-error retry and failed-save
+   input preservation. Unblock and reload before retrying any uncertain save.
+   For a lost Start response, inspect recent ongoing sessions before another start.
+9. In two tabs, open the same ongoing workout. Add an exercise in one, then add
+   from the stale tab. Its 409 should reload current entries and preserve unsaved
+   input. Completion in another tab should likewise reload into read-only mode.
+10. With requests delayed, log out, use Back/Forward, and sign in as another user.
+    No prior account's history, forms or late completion messages should appear.
+    An old account's workout URL should show not found for the second account.
+
+The automated workout suite uses the real screen/hooks with mocked Express
+responses, lifecycle, storage and clocks. It makes no live Supabase requests.
