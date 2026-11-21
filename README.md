@@ -74,9 +74,15 @@ npm run web -- --port 8081
 
 Open `http://localhost:8081`. Keep this terminal running too.
 If Expo offers a different port, stop the existing Expo instance and retry on 8081.
-The backend permits browser requests from exactly `http://localhost:8081`.
+By default, the backend permits browser requests from `http://localhost:8081`.
+For browser access over your local network, optionally set `CORS_ALLOWED_ORIGINS`
+in `backend/.env` to a comma-separated list of allowed frontend origins; see
+[backend/.env.example](backend/.env.example) for a placeholder LAN example.
+A configured list replaces the default, so include localhost if you still use it.
+Origins include the scheme, host and port, without a path or trailing slash.
 `127.0.0.1`, another port, or another website is a different origin.
-These instructions cover Expo Web on the same computer; a physical phone needs separate network configuration.
+Restart the backend after changing the list. A physical phone also needs a
+reachable frontend/backend address and matching frontend API URL.
 
 ## Verify the connection
 

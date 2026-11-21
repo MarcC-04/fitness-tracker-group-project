@@ -14,8 +14,15 @@ import profileRouter from "./routes/profile.js";
 // Create the Express application
 const app = express();
 
-// Allow requests from the Expo Web development origin
-app.use(cors({ origin: "http://localhost:8081" }));
+// Allow configured frontend origins, defaulting to local web development.
+const allowedOrigins = (
+    process.env.CORS_ALLOWED_ORIGINS || "http://localhost:8081"
+)
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+app.use(cors({ origin: allowedOrigins }));
 
 // Allow the server to receive JSON data
 app.use(express.json());
