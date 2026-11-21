@@ -8,7 +8,7 @@ configuration, startup, tests, and connection troubleshooting.
 Run `npm run web -- --port 8081` from this directory after configuring
 `EXPO_PUBLIC_API_URL=http://localhost:3000` in `.env.local` and starting the backend.
 
-Run `npm test` from this directory for the authentication, Profile, Workout and Budget tests. They use
+Run `npm test` from this directory for the authentication, Profile, Workout, Budget and Dashboard tests. They use
 the existing TypeScript dependency and Node's test runner with mocked storage,
 HTTP, lifecycle events and clocks. They do not contact Supabase or read environment
 files. Device/browser smoke tests are still needed for real storage and navigation.
@@ -291,3 +291,76 @@ interactions with synthetic API data, with no runtime errors or horizontal overf
 Physical-device keyboard/scrolling and real backend integration remain manual.
 The existing lint command still requires an ESLint configuration; no packages or
 lint configuration were added for this feature.
+
+
+## Dashboard overview
+
+Dashboard is a read-only overview using the existing green theme, compact
+BudgetOverview, shared Button/SessionStatus and useAuthenticatedSession. It
+shows the stored display name, fitness goal and level, an actual weekly food
+spending summary, recent sessions, latest completion in recent history and a
+start/resume entry point. Profile, Food Budget and Workouts actions open the
+existing screens. Start workout opens the existing logging screen; creating a
+workout remains an explicit action there. No dashboard interaction writes data.
+
+Data sources (verified bearer token, Express only):
+- GET `/api/profile`: `id`, `display_name`, `goal`, `level`; foreign IDs are rejected.
+- GET `/api/food-purchases/weekly?week=YYYY-MM-DD`: existing validated integer-cent
+  summary, with the explicit local Monday. No purchase list or food logging calls.
+- GET `/api/workouts`: existing useWorkouts hook and validated session summaries.
+
+Profile and budget reads reuse budgetRequest, including stored-session checks,
+ten-second timeouts and cancellation. Each section has independent loading,
+error and retry state. Session ownership includes user, token and login generation;
+obsolete responses cannot populate a replacement account. Shared verification
+handles 401s with bounded retries. Temporary service errors preserve credentials.
+Returning from another screen or foregrounding re-verifies and reloads the data.
+The local calendar week also advances at midnight while Dashboard stays open.
+
+Workout counts use local completion dates in Monday-Sunday weeks, ignoring future
+completions. The history endpoint returns at most 50 sessions, ordered by start
+time. At the cap, the weekly count is a lower bound (`N+`), and latest completion
+and ongoing workouts are explicitly scoped to recent history. There is no lifetime
+total, inferred streak, calorie or macro statistic. No workout details are fetched
+until the user opens one. Budget targets repeat weekly and use the currently
+configured target, as on the Budget screen.
+
+### Manual Expo Web checks
+
+1. Start the configured backend with `cd backend` then `npm run dev`. In another
+   terminal use `cd frontend` then `npm run web -- --port 8081`. Confirm the existing
+   `EXPO_PUBLIC_API_URL` points at your backend. Open `http://localhost:8081`.
+2. Log in and check the saved display name, goal and level against Profile.
+   An incomplete account should show a neutral welcome and helpful Profile prompts.
+3. In DevTools Network, confirm one GET per section after verification, bearer
+   headers, an explicit Monday on `/weekly`, and no food consumption API requests.
+4. Set a budget and add purchases in Food Budget, return to Dashboard, and compare
+   the target, spending, remaining balance and usage bar. Check unset, zero,
+   exactly spent and overspent states using test-account data.
+5. Open Workouts, start and complete a session, then return. Confirm weekly count,
+   latest completion, recent session details and Resume workout for an ongoing
+   session. Dashboard Start workout should open the existing Workouts screen.
+6. Check a desktop viewport (1280-1440px), 390px and 320px widths, and increased
+   browser text/zoom. Cards should stack, all actions remain reachable, text wrap,
+   and the document should have no horizontal overflow. Check keyboard focus and
+   Enter/Space activation for actions and recent session cards.
+7. Block just one data endpoint in DevTools and reload: the other sections should
+   still work. Unblock it and use that section's retry. Stop/restart the backend
+   after verification to check temporary failures without clearing the login.
+8. Log out with slow pending requests, then log in as another account. Confirm no
+   previous name, money or workout appears. Check browser Back/Forward and direct
+   `/dashboard` entry after logout. Return from Budget/Profile to verify refresh.
+
+`npm test`, `npx tsc --noEmit` and `git diff --check` cover automated regressions.
+The tests mock storage, navigation, HTTP and clocks; layout branch checks do not
+replace browser visual inspection. Native iPhone smoke testing remains blocked by
+the existing Expo Go SDK mismatch; no Expo/dependency upgrade is included.
+
+
+Dashboard implementation validation: all 355 frontend tests pass (including 43
+Dashboard tests), TypeScript and `git diff --check` pass. An isolated headless
+Chrome smoke check with mocked API responses rendered Expo Web at 1440px, 390px
+and 320px without horizontal overflow or runtime exceptions, and verified over-
+budget and unset-budget states. These checks used no live account data. The
+repository's lint command currently stops because ESLint is not configured;
+automatic installation/configuration was declined to preserve dependency scope.
