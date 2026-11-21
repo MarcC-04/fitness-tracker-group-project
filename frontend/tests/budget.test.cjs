@@ -368,7 +368,7 @@ for (const platform of ['web', 'ios', 'android']) test(`${platform} uses cross-p
 test('Dashboard links to protected Budget and returning dismisses to an existing Dashboard', async () => {
   const f = fixture(); f.raw = JSON.stringify(f.saved()); server(f);
   const router = createRouter(['/dashboard']); const dashboard = await f.restore('dashboard', router);
-  dashboard.button('Budget').onPress(); assert.deepEqual(router.stack, ['/dashboard', '/budget']); dashboard.blur();
+  dashboard.button('Food Budget').onPress(); assert.deepEqual(router.stack, ['/dashboard', '/budget']); dashboard.blur();
   const screen = await f.restore('budget', router, { week }); await settle();
   screen.button('Dashboard').onPress(); assert.deepEqual(router.stack, ['/dashboard']); screen.blur();
 });

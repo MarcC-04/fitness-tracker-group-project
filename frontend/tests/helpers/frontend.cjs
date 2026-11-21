@@ -201,8 +201,18 @@ function fixture(platform = 'web') {
     const SessionStatus = load('src/components/SessionStatus.tsx', {
       'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
     }, globals).default;
+    const dashboardApi = load('src/lib/dashboard.ts', {
+      '../hooks/useProfile': profileHook, './budget': budgetApi,
+    }, globals);
+    f.dashboardApi = dashboardApi;
+    const dashboardHook = load('src/hooks/useDashboardData.ts', {
+      react: hooks, '../lib/budget': budgetApi, '../lib/dashboard': dashboardApi,
+      '../lib/session': f.api, './useWorkouts': workoutHook,
+    }, globals);
     const Screen = load(`src/app/${file}.tsx`, {
       react: hooks, 'react-native': native, 'expo-router': routing,
+      'expo-symbols': { SymbolView: 'symbol' },
+      '../lib/dashboard': dashboardApi, '../hooks/useDashboardData': dashboardHook,
       '../components/Button': Button, '../components/TextField': TextField,
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
