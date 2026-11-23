@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateExerciseName, validateSets } from "../src/workoutAuth.js";
+import { validateExerciseName, validateSets, validateSetUpdate } from "../src/workoutAuth.js";
 
 describe("validateExerciseName", () => {
     it("should reject a missing name", () => {
@@ -47,5 +47,24 @@ describe("validateSets", () => {
             { reps: 10, weight: 40 },
             { reps: 8, weight: 50 }
         ])).toBeNull();
+    });
+
+    it("should accept the largest database integer for reps", () => {
+        expect(validateSets([{ reps: 2147483647, weight: 40 }])).toBeNull();
+    });
+
+    it("should reject reps larger than the database integer range", () => {
+        expect(validateSets([{ reps: 2147483648, weight: 40 }]))
+            .toBe("Reps must be a positive number.");
+    });
+});
+
+describe("validateSetUpdate", () => {
+    it.each([undefined, null, []])("should reject a non-object edit: %j", (body) => {
+        expect(validateSetUpdate(body)).toBe("A JSON object is required.");
+    });
+
+    it.each([NaN, Infinity, -Infinity])("should reject non-finite weight: %s", (weight) => {
+        expect(validateSetUpdate({ weight })).toBe("Weight must be a non negative number.");
     });
 });

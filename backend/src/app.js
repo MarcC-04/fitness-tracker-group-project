@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 
 import workoutsRouter from "./routes/workouts.js";
+import workoutTemplatesRouter from "./routes/workoutTemplates.js";
 import registerRouter from "./routes/register.js";
 import foodsRouter from "./routes/foods.js";
 import foodLogsRouter from "./routes/foodLogs.js";
@@ -37,6 +38,7 @@ app.get("/api/health", (req, res) => {
 
 // Workout logging routes 
 app.use("/api/workouts", workoutsRouter);
+app.use("/api/workout-templates", workoutTemplatesRouter);
 
 // Authentication routes
 app.use("/api/auth", authRouter);
@@ -49,7 +51,7 @@ app.use("/api/food-purchases", foodPurchasesRouter);
 
 // JSON parsing happens before the router. Avoid leaking parser diagnostics from
 // auth, profile and purchase requests, which may contain sensitive request data.
-app.use(["/api/auth", "/api/profile", "/api/food-purchases"], (error, req, res, next) => {
+app.use(["/api/auth", "/api/profile", "/api/food-purchases", "/api/workout-templates"], (error, req, res, next) => {
     if (error.type === "entity.parse.failed") {
         return res.set("Cache-Control", "no-store").status(400).json({
             error: "Invalid JSON request body.",

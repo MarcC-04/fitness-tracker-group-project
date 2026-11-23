@@ -1,5 +1,5 @@
 import express from "express";
-import { validateExerciseName, validateSets } from "../workoutAuth.js";
+import { isPositiveInteger, isUuid, validateExerciseName, validateSets, validateSetUpdate } from "../workoutAuth.js";
 import { supabase } from "../supabase.js";
 import { requireAuth } from "../auth.js";
 import { queueWorkoutOperation } from "../workoutQueue.js";
@@ -8,10 +8,8 @@ const router = express.Router();
 router.use(requireAuth);
 
 // Reject malformed route IDs before querying PostgreSQL.
-const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
 function validateUuidParam(req, res, next, value, name) {
-    if (value.length !== 36 || !uuidPattern.test(value)) {
+    if (!isUuid(value)) {
         return res.status(400).json({
             error: `${name} must be a valid UUID.`
         });
@@ -22,6 +20,16 @@ function validateUuidParam(req, res, next, value, name) {
 
 router.param("workoutId", validateUuidParam);
 router.param("exerciseId", validateUuidParam);
+router.param("setId", validateUuidParam);
+
+function findOwnedExercise(workoutId, exerciseId, userId) {
+    return supabase.from("workout_exercises")
+        .select("id, workouts!inner(completed_at)")
+        .eq("id", exerciseId)
+        .eq("workout_id", workoutId)
+        .eq("workouts.user_id", userId)
+        .maybeSingle();
+}
 
 router.post("/", async (req, res) => {
     try {
@@ -51,7 +59,7 @@ router.post("/:workoutId/exercises", queueWorkoutOperation(async (req, res) => {
         return res.status(400).json({ error: exerciseError });
     }
 
-    if (!Number.isInteger(exerciseOrder) || exerciseOrder <= 0) {
+    if (!isPositiveInteger(exerciseOrder)) {
         return res.status(400).json({
             error: "Exercise order must be a positive integer."
         });
@@ -117,7 +125,7 @@ router.post("/:workoutId/exercises/:exerciseId/sets", queueWorkoutOperation(asyn
     const { workoutId, exerciseId } = req.params;
     const { setNumber, reps, weight } = req.body ?? {};
 
-    if (!Number.isInteger(setNumber) || setNumber <= 0) {
+    if (!isPositiveInteger(setNumber)) {
         return res.status(400).json({
             error: "Set number must be a positive integer."
         });
@@ -186,6 +194,68 @@ router.post("/:workoutId/exercises/:exerciseId/sets", queueWorkoutOperation(asyn
         });
     }
 }));
+// Corrections are allowed for both ongoing and completed workouts.
+router.patch("/:workoutId/exercises/:exerciseId", queueWorkoutOperation(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).length !== 1 || !Object.hasOwn(body, "exerciseName")) {
+        return res.status(400).json({ error: "Provide only exerciseName." });
+    }
+
+    const validationError = validateExerciseName(body.exerciseName);
+    if (validationError) return res.status(400).json({ error: validationError });
+
+    const { workoutId, exerciseId } = req.params;
+    try {
+        const { data: exercise, error: lookupError } = await findOwnedExercise(workoutId, exerciseId, req.user.id);
+        if (lookupError) throw lookupError;
+        if (!exercise) return res.status(404).json({ error: "Exercise not found." });
+
+        const { data, error } = await supabase.from("workout_exercises")
+            .update({ exercise_name: body.exerciseName.toUpperCase() })
+            .eq("id", exerciseId)
+            .eq("workout_id", workoutId)
+            .select()
+            .maybeSingle();
+
+        if (error) throw error;
+        if (!data) return res.status(404).json({ error: "Exercise not found." });
+        return res.status(200).json(data);
+    } catch {
+        return res.status(500).json({ error: "Unable to update exercise." });
+    }
+}));
+
+router.patch("/:workoutId/exercises/:exerciseId/sets/:setId", queueWorkoutOperation(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const validationError = validateSetUpdate(req.body);
+    if (validationError) return res.status(400).json({ error: validationError });
+
+    const { workoutId, exerciseId, setId } = req.params;
+    try {
+        const { data: exercise, error: lookupError } = await findOwnedExercise(workoutId, exerciseId, req.user.id);
+        if (lookupError) throw lookupError;
+        if (!exercise) return res.status(404).json({ error: "Exercise not found." });
+
+        const changes = {};
+        if (Object.hasOwn(req.body, "reps")) changes.reps = req.body.reps;
+        if (Object.hasOwn(req.body, "weight")) changes.weight = req.body.weight;
+        const { data, error } = await supabase.from("workout_sets")
+            .update(changes)
+            .eq("id", setId)
+            .eq("workout_exercise_id", exerciseId)
+            .select()
+            .maybeSingle();
+
+        if (error) throw error;
+        if (!data) return res.status(404).json({ error: "Set not found." });
+        return res.status(200).json(data);
+    } catch {
+        return res.status(500).json({ error: "Unable to update set." });
+    }
+}));
+
 router.patch("/:workoutId/complete", queueWorkoutOperation(async (req, res) => {
     const { workoutId } = req.params;
 
@@ -275,6 +345,7 @@ router.get("/:workoutId", async (req, res) => {
                     id,
                     exercise_name,
                     exercise_order,
+                    target_sets,
                     workout_sets (
                         id,
                         set_number,

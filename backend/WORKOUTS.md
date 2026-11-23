@@ -22,12 +22,42 @@ Base URL: `http://localhost:3000`. Replace path IDs with UUIDs returned by API.
 | POST | `/api/workouts` | `{}` | 201: session |
 | POST | `/api/workouts/:workoutId/exercises` | `{"exerciseName":"benchpress","exerciseOrder":1}` | 201: exercise |
 | POST | `/api/workouts/:workoutId/exercises/:exerciseId/sets` | `{"setNumber":1,"reps":10,"weight":40}` | 201: set |
+| PATCH | `/api/workouts/:workoutId/exercises/:exerciseId` | `{"exerciseName":"squat"}` | 200: updated exercise |
+| PATCH | `/api/workouts/:workoutId/exercises/:exerciseId/sets/:setId` | `{"reps":8,"weight":45}` | 200: updated set |
 | GET | `/api/workouts/:workoutId` | None | 200: session, exercises and sets |
 | PATCH | `/api/workouts/:workoutId/complete` | `{}` | 200: completed session |
 
 Start a session, keep the `id`, add an exercise, then use the exercise `id` to log sets. The returned `user_id` is the owner, not the workout ID.
 
 Responses use snake_case. Retrieved sessions contain `workout_exercises`, each with `workout_sets`. Sort these arrays by `exercise_order` and `set_number` when displaying them.
+
+## Editing workouts
+
+The PATCH routes above allow corrections to ongoing and completed workouts owned by the signed-in user. Exercise names follow the existing letters-only, uppercase rules. Set edits accept `reps`, `weight`, or both; omitted values stay unchanged. Other fields are rejected.
+
+Edits keep the existing IDs, exercise/set positions and workout timestamps. Completion waits for earlier queued edits in the current single-server setup. No new SQL is needed because the tables already grant backend UPDATE access. Frontend editing controls are still to be added.
+
+## Saved templates
+
+Apply [sql/workout-templates.sql](sql/workout-templates.sql) after the existing workout and locking SQL, before using this updated backend. It adds the private template table, exercise targets and the function for starting a copied session. Existing workout data is kept.
+
+All routes require a bearer token and use the verified user ID. Templates are stored in Supabase, so the same account can use them on mobile and web through Express.
+
+| Method | Path | JSON body | Success |
+| --- | --- | --- | --- |
+| POST | `/api/workout-templates` | `{"name":"Push Day","workoutId":"<uuid>"}` | 201: saved template |
+| GET | `/api/workout-templates?offset=0` | None | 200: `{ templates: [...], offset: 0, limit: 50 }` |
+| GET | `/api/workout-templates/:templateId` | None | 200: template and exercises |
+| POST | `/api/workout-templates/:templateId/start` | `{}` | 201: new ongoing workout |
+| DELETE | `/api/workout-templates/:templateId` | None | 204: empty response |
+
+Save from an ongoing or completed workout with at least one exercise. Names accept 1-100 characters, including spaces. List results use newest-first pages of 50; increase `offset` by 50 for the next page. Other users' or missing template IDs return 404.
+
+Each template stores its own exercise names, positions and target sets. Performed sets become the targets; exercises with no performed sets keep their existing targets. Later edits to the source workout leave the template unchanged.
+
+Starting from a template creates a new workout and exercises together, with new IDs and `completed_at: null`. Target reps and weights appear under each exercise's `target_sets` in `GET /api/workouts/:workoutId`. Its `workout_sets` stays empty until sets are actually logged. A failed copy rolls back the whole operation. Do not automatically retry a start request after a lost response; check history first.
+
+Deleting a template keeps original and previously started workouts, including their targets. Template controls and target display in the frontend are still to be added.
 
 ## Workout history
 
@@ -101,7 +131,7 @@ ordering itself is checked by the manual verification above.
 ## Validation and completion
 
 - Exercise names accept words only with no whitespace or digits and punctuation, and are forced to uppercase.
-- `exerciseOrder`, `setNumber` and `reps` must be positive numbers sent as JSON numbers.
+- `exerciseOrder`, `setNumber` and `reps` must be whole numbers from 1 to 2147483647, sent as JSON numbers.
 - `weight` must be a finite JSON number greater than or equal to zero(decimals allowed).
 - Exercise orders are for a workout and set numbers are unique for an exercise.
 - Each exercise and set must belong to the workout and user.
@@ -131,7 +161,8 @@ Errors of form `{"error":"Workout not found."}`.
 Run from project root:
 
 ```sh
-npm --prefix backend test -- tests/workouts.test.js tests/workoutAuth.test.js
+npm --prefix backend test -- tests/workouts.test.js tests/workoutAuth.test.js tests/workoutEditing.test.js tests/workoutCompletion.test.js
+npm --prefix backend test -- tests/workoutTemplates.test.js
 npm --prefix backend test
 ```
 
@@ -151,4 +182,4 @@ queued saves and independent workouts using separate connections. The database i
 and its test data removed afterwards. Run this check explicitly when changing the locking SQL.
 
 ## Future Work
-Future tasks to be completed for workout logging are, allowing users to edit sets, allowing users to create and use locally saved templates and creating progress graphs.
+Future work includes frontend controls for editing workouts and managing saved templates, and progress graphs.
