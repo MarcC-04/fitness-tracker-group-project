@@ -5,6 +5,7 @@ import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
 import { saveSession, SessionStorageError } from '../lib/session';
+import { authRequest, AuthRequestTimeoutError } from '../lib/authRequest';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -28,14 +29,13 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/api/auth/login`, {
+      const { res, data } = await authRequest(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
-      });
+      }, async (res) => ({ res, data: res.status === 200 ? await res.json() : null }));
 
       if (res.status === 200) {
-        const data = await res.json();
         await saveSession({
           access_token: data.session.access_token,
           expires_at: data.session.expires_at,
@@ -54,7 +54,9 @@ export default function LoginScreen() {
     } catch (error) {
       setMessage(error instanceof SessionStorageError
         ? 'Unable to save your session. Check device storage and try again.'
-        : "Can't reach the server. Is the backend running?");
+        : error instanceof AuthRequestTimeoutError
+          ? 'Request timed out. Check your connection and try again.'
+          : "Can't reach the server. Is the backend running?");
     } finally {
       setLoading(false);
     }

@@ -4,6 +4,7 @@ import { Link, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
+import { authRequest, AuthRequestTimeoutError } from '../lib/authRequest';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -35,11 +36,11 @@ export default function SignupScreen() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/api/auth/register`, {
+      const res = await authRequest(`${API_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
-      });
+      }, (res) => res);
 
       if (res.status === 202) {
         setIsError(false);
@@ -54,9 +55,11 @@ export default function SignupScreen() {
         setIsError(true);
         setMessage('Sign up is unavailable right now. Please try again later.');
       }
-    } catch {
+    } catch (error) {
       setIsError(true);
-      setMessage("Can't reach the server. Is the backend running?");
+      setMessage(error instanceof AuthRequestTimeoutError
+        ? 'Request timed out. Check your connection and try again.'
+        : "Can't reach the server. Is the backend running?");
     } finally {
       setLoading(false);
     }
