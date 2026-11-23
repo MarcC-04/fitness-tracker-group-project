@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { clearSession, getSession, getSessionGeneration, isSessionExpired, Session, SessionStorageError, subscribeToSessionClear, verifySession } from '../lib/session';
+import { authRequest, AuthRequestTimeoutError } from '../lib/authRequest';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -177,10 +178,10 @@ export function useAuthenticatedSession(publicEntry = false) {
     setLogoutError('');
     setLoggingOut(true);
     try {
-      const res = await fetch(`${API_URL}/api/auth/logout`, {
+      const res = await authRequest(`${API_URL}/api/auth/logout`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${access_token}` },
-      });
+      }, (res) => res);
 
       // Clear only this login, even if the screen has since lost focus.
       // 204 = logged out. 401 = token already invalid, so treat as logged out too.
@@ -200,7 +201,9 @@ export function useAuthenticatedSession(publicEntry = false) {
       if (isCurrent()) {
         setLogoutError(error instanceof SessionStorageError
           ? 'Unable to clear your saved session. Check device storage and try again.'
-          : "Can't reach the server. Is the backend running?");
+          : error instanceof AuthRequestTimeoutError
+            ? 'Request timed out. Check your connection and try again.'
+            : "Can't reach the server. Is the backend running?");
       }
     } finally {
       if (logoutClearingScope.current === scope) logoutClearingScope.current = null;

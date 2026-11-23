@@ -127,6 +127,7 @@ function fixture(platform = 'web') {
       deleteItemAsync: () => f.nativeDelete(),
     },
   }, { ...globals, localStorage: storage });
+  const authRequest = load('src/lib/authRequest.ts', {}, globals);
   f.advance = async (ms, fire = true) => {
     const target = f.now + ms;
     if (fire) {
@@ -182,6 +183,7 @@ function fixture(platform = 'web') {
     const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link' };
     const authentication = load('src/hooks/useAuthenticatedSession.ts', {
       react: hooks, 'react-native': native, 'expo-router': routing, '../lib/session': f.api,
+      '../lib/authRequest': authRequest,
     }, globals);
     const profileHook = load('src/hooks/useProfile.ts', {
       react: hooks, '../lib/session': f.api,
@@ -217,6 +219,7 @@ function fixture(platform = 'web') {
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
       '../constants/theme': { colors: {} }, '../lib/session': f.api,
+      '../lib/authRequest': authRequest,
       '../hooks/useAuthenticatedSession': authentication,
       '../hooks/useProfile': profileHook,
       '../hooks/useWorkouts': workoutHook,
