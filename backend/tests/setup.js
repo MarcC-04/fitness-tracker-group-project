@@ -8,7 +8,7 @@ vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "test-publishable-key");
 vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret-key");
 vi.mock("@supabase/supabase-js", () => ({ createClient: vi.fn() }));
 vi.mock("../src/supabase.js", () => ({
-    supabase: { from: vi.fn() },
+    supabase: { from: vi.fn(), rpc: vi.fn() },
 }));
 
 // Supertest uses local HTTP; block external fetch even while test modules load.
@@ -24,5 +24,9 @@ beforeEach(() => {
     supabase.from.mockReset();
     supabase.from.mockImplementation(() => {
         throw new Error("Configure a mocked database response for this test.");
+    });
+    supabase.rpc.mockReset();
+    supabase.rpc.mockImplementation(() => {
+        throw new Error("Configure a mocked database function response for this test.");
     });
 });

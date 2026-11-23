@@ -55,6 +55,38 @@ beforeEach(() => {
 });
 
 describe("Saving before workout completion", () => {
+    it.each([
+        ["exercise rename", `/api/workouts/${workoutId}/exercises/${exerciseId}`, { exerciseName: "squat" }],
+        ["set edit", `${setPath}/00000000-0000-0000-0000-000000000004`, { weight: 45 }]
+    ])("should wait for a pending %s before completing", async (label, path, body) => {
+        const gate = deferred();
+        const editUpdate = { ...mockLookup(), update: vi.fn().mockReturnThis() };
+        editUpdate.maybeSingle.mockReturnValue(gate.promise);
+        const completionLookup = mockLookup(openWorkout);
+        const completionUpdate = mockCompletion();
+        supabase.from
+            .mockReturnValueOnce(mockLookup(openExercise))
+            .mockReturnValueOnce(editUpdate)
+            .mockReturnValueOnce(completionLookup)
+            .mockReturnValueOnce(completionUpdate);
+
+        const editing = authenticatedRequest("patch", path, body);
+        let completing, responses;
+        try {
+            await vi.waitFor(() => expect(editUpdate.update).toHaveBeenCalledOnce());
+            completing = authenticatedRequest("patch", `/api/workouts/${workoutId}/complete`);
+            await vi.waitFor(() => expect(getUser).toHaveBeenCalledTimes(2));
+            expect(completionLookup.select).not.toHaveBeenCalled();
+            expect(completionUpdate.update).not.toHaveBeenCalled();
+        } finally {
+            gate.resolve({ data: { id: exerciseId }, error: null });
+            responses = await Promise.all([editing, ...(completing ? [completing] : [])]);
+        }
+
+        expect(responses.map((response) => response.status)).toEqual([200, 200]);
+        expect(completionUpdate.update).toHaveBeenCalledOnce();
+    });
+
     it("should finish an accepted set save and exercise save before completing", async () => {
         const setLookupGate = deferred();
         const exerciseInsertGate = deferred();
