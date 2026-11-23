@@ -59,6 +59,55 @@ Starting from a template creates a new workout and exercises together, with new 
 
 Deleting a template keeps original and previously started workouts, including their targets. Template controls and target display in the frontend are still to be added.
 
+## Workout progress
+
+`GET /api/workouts/progress` requires `Authorization: Bearer <access_token>`.
+No body or query parameters are needed. Client-supplied ownership and limits are
+ignored. The route is read-only, returns `Cache-Control: no-store`, and returns:
+
+```json
+{
+  "completed_workouts": [
+    { "id": "<workout UUID>", "completed_at": "<ISO timestamp>" }
+  ],
+  "exercises": [
+    {
+      "name": "BENCHPRESS",
+      "points": [
+        { "workout_id": "<workout UUID>", "completed_at": "<ISO timestamp>", "max_weight": 45 }
+      ]
+    }
+  ]
+}
+```
+
+The backend reads all owned completed workouts, their exercises and performed
+sets using independent primary-key pages (500 requested rows at a time, continuing
+until an empty page). It does not use the 50-session history endpoint or embed a
+potentially capped array of performed sets. Every page filters by the verified
+owner and completion state. Maxima combine repeated instances of the same
+uppercase exercise within one workout. Zero kg is valid; an exercise with no
+performed sets has an empty points array. Template targets are never selected.
+Workouts and points are ordered by completion timestamp, then workout UUID.
+
+No SQL migration, new database privileges or dependency installation is required.
+The existing workout schema and backend service-role SELECT privileges suffice.
+The frontend counts the latest eight local Monday-to-Sunday weeks, including the
+current week, using completion timestamps. The strength chart uses all completed
+history; longer charts scroll horizontally. Refresh or refocus the screen after
+editing history. Reads are not a transactional snapshot across concurrent edits;
+refresh to retrieve the latest values. Large histories require additional
+backend pages and may take longer; failures return an error, never partial totals.
+
+For manual verification, start the configured backend and Expo frontend, log in,
+and open **Dashboard → Workout Progress**. Compare completions around Sunday/
+Monday with the device's local timezone. Verify an exercise across two completed
+sessions, an unweighted set and a template-only exercise; targets must not appear
+as performed weights. Test an account with more than 50 sessions, then use a
+second account to confirm isolation. Exercise refresh, offline retry, logout and
+expiry on web and native, including 390px/320px layouts. No live Supabase data was
+used by automated tests.
+
 ## Workout history
 
 `GET /api/workouts` requires `Authorization: Bearer <access_token>` and returns

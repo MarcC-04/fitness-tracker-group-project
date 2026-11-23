@@ -119,6 +119,7 @@ export default function DashboardScreen() {
           <View style={styles.cardFooter}>
             <Text style={styles.hint}>Browse your sessions or start a new workout.</Text>
             <Button title="Workouts" variant="secondary" onPress={() => router.push('/workouts')} disabled={loggingOut} />
+            <Button title="Workout Progress" variant="secondary" onPress={() => router.push('/workout-progress')} disabled={loggingOut} />
           </View>
         </View>
       </View>

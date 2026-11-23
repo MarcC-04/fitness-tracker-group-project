@@ -72,7 +72,7 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], budgetRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], budgetRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
@@ -87,6 +87,10 @@ function fixture(platform = 'web') {
       if (url.endsWith('/api/profile')) {
         f.profileRequests.push(call);
         return f.handleProfileRequest(url, options);
+      }
+      if (url.endsWith('/api/workouts/progress')) {
+        f.progressRequests.push(call);
+        return f.handleProgressRequest(url, options);
       }
       if (url.includes('/api/workouts')) {
         f.workoutRequests.push(call);
@@ -106,6 +110,7 @@ function fixture(platform = 'web') {
   f.handleRequest = async () => response(200, { user: f.user });
   f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
+  f.handleProgressRequest = async () => response(200, { completed_workouts: [], exercises: [] });
   f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
   f.handleProfileRequest = async (url, options) => {
     if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
@@ -157,7 +162,7 @@ function fixture(platform = 'web') {
       }
     } };
     const hooks = {
-      useState(initial) { const i = cursor++; if (!(i in state)) state[i] = initial;
+      useState(initial) { const i = cursor++; if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial;
         return [state[i], value => {
           const next = typeof value === 'function' ? value(state[i]) : value;
           if (!Object.is(next, state[i])) { state[i] = next; scheduleRender(); }
@@ -178,7 +183,7 @@ function fixture(platform = 'web') {
     };
     const native = { AppState: { addEventListener(event, fn) { assert.equal(event, 'change'); listener = fn;
       return { remove() { listener = undefined; } }; } },
-      Platform: { OS: platform }, KeyboardAvoidingView: 'keyboard-avoiding', useWindowDimensions: () => f.viewport,
+      Platform: { OS: platform }, ActivityIndicator: 'spinner', KeyboardAvoidingView: 'keyboard-avoiding', useWindowDimensions: () => f.viewport,
       Pressable: 'press', ScrollView: 'scroll', Text: 'text', View: 'view', StyleSheet: { create: x => x } };
     const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link' };
     const authentication = load('src/hooks/useAuthenticatedSession.ts', {
@@ -194,6 +199,16 @@ function fixture(platform = 'web') {
     }, globals);
     const budgetApi = load('src/lib/budget.ts', { './session': f.api }, globals);
     f.budgetApi = budgetApi;
+    const progressApi = load('src/lib/workoutProgress.ts', { './workouts': workoutApi, './budget': budgetApi }, globals);
+    f.progressApi = progressApi;
+    const progressHook = load('src/hooks/useWorkoutProgress.ts', {
+      react: hooks, '../lib/session': f.api, '../lib/workouts': workoutApi,
+      '../lib/workoutProgress': progressApi, '../lib/budget': budgetApi,
+    }, globals);
+    const progressCharts = load('src/components/WorkoutProgressCharts.tsx', {
+      'react-native': native, '../constants/theme': { colors: {} },
+      '../lib/workoutProgress': progressApi, '../lib/budget': budgetApi,
+    }, globals);
     const budgetHook = load('src/hooks/useFoodBudget.ts', {
       react: hooks, '../lib/session': f.api, '../lib/budget': budgetApi,
     }, globals);
@@ -223,6 +238,8 @@ function fixture(platform = 'web') {
       '../hooks/useAuthenticatedSession': authentication,
       '../hooks/useProfile': profileHook,
       '../hooks/useWorkouts': workoutHook,
+      '../hooks/useWorkoutProgress': progressHook, '../lib/workoutProgress': progressApi,
+      '../components/WorkoutProgressCharts': progressCharts,
     }, globals).default;
     driver = {
       routes, router: screenRouter,

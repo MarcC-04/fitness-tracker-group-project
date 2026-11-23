@@ -3,6 +3,7 @@ import { isPositiveInteger, isUuid, validateExerciseName, validateSets, validate
 import { supabase } from "../supabase.js";
 import { requireAuth } from "../auth.js";
 import { queueWorkoutOperation } from "../workoutQueue.js";
+import { getWorkoutProgress } from "../workoutProgress.js";
 
 const router = express.Router();
 router.use(requireAuth);
@@ -331,6 +332,8 @@ router.get("/", async (req, res) => {
         return res.status(500).json({ error: "Unable to retrieve workout history." });
     }
 });
+// Keep the static progress path before UUID workout detail matching.
+router.get("/progress", getWorkoutProgress);
 router.get("/:workoutId", async (req, res) => {
     const { workoutId } = req.params;
 
