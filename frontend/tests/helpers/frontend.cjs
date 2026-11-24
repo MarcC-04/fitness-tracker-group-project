@@ -72,12 +72,13 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], budgetRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], templateRequests: [], budgetRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
   const globals = {
     Date: Clock,
+    Math: Object.assign(Object.create(Math), { random: () => f.random ?? 0 }),
     setTimeout(fn, delay) { const id = ++nextTimer; f.timers.set(id, { fn, at: f.now + delay }); return id; },
     clearTimeout(id) { f.timers.delete(id); },
     fetch: async (url, options) => {
@@ -96,6 +97,10 @@ function fixture(platform = 'web') {
         f.workoutRequests.push(call);
         return f.handleWorkoutRequest(url, options);
       }
+      if (url.includes('/api/workout-templates')) {
+        f.templateRequests.push(call);
+        return f.handleTemplateRequest(url, options);
+      }
       if (url.includes('/api/food-purchases')) {
         f.budgetRequests.push(call);
         return f.handleBudgetRequest(url, options);
@@ -104,6 +109,7 @@ function fixture(platform = 'web') {
       return f.handleRequest(url, options);
     },
   };
+  f.reducedMotion = true; f.animations = []; f.announcements = [];
   f.user = { id: 'verified-id', email: 'verified@example.com' };
   f.saved = () => ({ access_token: 'synthetic-token', expires_at: f.now / 1000 + 60,
     user: { id: 'cached-id', email: 'cached@example.com' } });
@@ -111,6 +117,7 @@ function fixture(platform = 'web') {
   f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
   f.handleProgressRequest = async () => response(200, { completed_workouts: [], exercises: [] });
+  f.handleTemplateRequest = async () => response(200, { templates: [], offset: 0, limit: 50 });
   f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
   f.handleProfileRequest = async (url, options) => {
     if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
@@ -173,6 +180,7 @@ function fixture(platform = 'web') {
         if (!state[i] || deps.some((v, n) => v !== state[i].deps[n])) state[i] = { fn, deps };
         return state[i].fn;
       },
+      useLayoutEffect(fn, deps) { return hooks.useEffect(fn, deps); },
       useEffect(fn, deps) {
         const i = cursor++;
         if (!state[i] || deps.some((v, n) => v !== state[i].deps[n])) {
@@ -183,6 +191,23 @@ function fixture(platform = 'web') {
     };
     const native = { AppState: { addEventListener(event, fn) { assert.equal(event, 'change'); listener = fn;
       return { remove() { listener = undefined; } }; } },
+      AccessibilityInfo: {
+        isReduceMotionEnabled: async () => f.reducedMotion,
+        addEventListener(event, fn) { assert.equal(event, 'reduceMotionChanged'); f.motionChanged = fn;
+          return { remove() { f.motionChanged = undefined; } }; },
+        announceForAccessibility: value => f.announcements.push(value),
+      },
+      Easing: { out: fn => fn, cubic: value => value * value * value },
+      Animated: { View: 'animated-view', Value: class {
+        constructor(value) { this.value = value; }
+        setValue(value) { this.value = value; }
+        interpolate(config) { return { value: this.value, config }; }
+      }, timing(value, config) {
+        const animation = { config, value, start(callback) { animation.callback = callback; f.animations.push(animation); },
+          stop() { animation.callback?.({ finished: false }); },
+          finish() { value.setValue(config.toValue); animation.callback?.({ finished: true }); } };
+        return animation;
+      } },
       Platform: { OS: platform }, ActivityIndicator: 'spinner', KeyboardAvoidingView: 'keyboard-avoiding', useWindowDimensions: () => f.viewport,
       Pressable: 'press', ScrollView: 'scroll', Text: 'text', View: 'view', StyleSheet: { create: x => x } };
     const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link' };
@@ -218,6 +243,10 @@ function fixture(platform = 'web') {
     const SessionStatus = load('src/components/SessionStatus.tsx', {
       'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
     }, globals).default;
+    const WorkoutTemplates = load('src/components/WorkoutTemplates.tsx', {
+      'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
+    }, globals).default;
+    f.workoutApi = workoutApi;
     const dashboardApi = load('src/lib/dashboard.ts', {
       '../hooks/useProfile': profileHook, './budget': budgetApi,
     }, globals);
@@ -226,12 +255,25 @@ function fixture(platform = 'web') {
       react: hooks, '../lib/budget': budgetApi, '../lib/dashboard': dashboardApi,
       '../lib/session': f.api, './useWorkouts': workoutHook,
     }, globals);
+    const treatApi = load('src/lib/treatRoulette.ts', { './budget': budgetApi }, globals);
+    f.treatApi = treatApi;
+    const treatBudget = load('src/hooks/useTreatBudget.ts', {
+      react: hooks, '../lib/session': f.api, '../lib/budget': budgetApi,
+    }, globals);
+    const motion = load('src/hooks/useReducedMotion.ts', { react: hooks, 'react-native': native }, globals);
+    const TreatWheel = load('src/components/TreatWheel.tsx', {
+      'react-native': native, '../lib/treatRoulette': treatApi, '../constants/theme': { colors: {} },
+    }, globals).default;
     const Screen = load(`src/app/${file}.tsx`, {
+      '../lib/treatRoulette': treatApi, '../hooks/useTreatBudget': treatBudget,
+      '../hooks/useReducedMotion': motion, '../components/TreatWheel': TreatWheel,
       react: hooks, 'react-native': native, 'expo-router': routing,
       'expo-symbols': { SymbolView: 'symbol' },
       '../lib/dashboard': dashboardApi, '../hooks/useDashboardData': dashboardHook,
       '../components/Button': Button, '../components/TextField': TextField,
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
+      '../components/WorkoutTemplates': WorkoutTemplates,
+      '../lib/workouts': workoutApi,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
       '../constants/theme': { colors: {} }, '../lib/session': f.api,
       '../lib/authRequest': authRequest,
@@ -278,4 +320,4 @@ function fixture(platform = 'web') {
   return f;
 }
 
-module.exports = { test, assert, fixture, response, deferred, flush, createRouter };
+module.exports = { test, assert, fixture, response, deferred, flush, createRouter, load };

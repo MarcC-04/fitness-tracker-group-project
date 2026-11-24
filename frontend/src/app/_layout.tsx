@@ -10,7 +10,6 @@ function tabIcon(name: IconName) {
     <Ionicons name={name} color={color as string} size={size} />
   );
 }
-
 // Pages for logged-out users: no tab and no tab bar
 const loggedOut = { href: null, tabBarStyle: { display: 'none' as const } };
 
@@ -50,6 +49,7 @@ export default function RootLayout() {
 
       {/* Logged-in pages reached from other screens: no tab, but the tab bar stays visible */}
       <Tabs.Screen name="workout-progress" options={{ title: 'Workout Progress', href: null }} />
+      <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
 
       {/* Logged-out pages: no tab bar */}
       <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut }} />

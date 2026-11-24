@@ -35,7 +35,7 @@ Responses use snake_case. Retrieved sessions contain `workout_exercises`, each w
 
 The PATCH routes above allow corrections to ongoing and completed workouts owned by the signed-in user. Exercise names follow the existing letters-only, uppercase rules. Set edits accept `reps`, `weight`, or both; omitted values stay unchanged. Other fields are rejected.
 
-Edits keep the existing IDs, exercise/set positions and workout timestamps. Completion waits for earlier queued edits in the current single-server setup. No new SQL is needed because the tables already grant backend UPDATE access. Frontend editing controls are still to be added.
+Edits keep the existing IDs, exercise/set positions and workout timestamps. Completion waits for earlier queued edits in the current single-server setup. No new SQL is needed because the tables already grant backend UPDATE access. The frontend provides inline editing with Save and Cancel controls.
 
 ## Saved templates
 
@@ -57,7 +57,7 @@ Each template stores its own exercise names, positions and target sets. Performe
 
 Starting from a template creates a new workout and exercises together, with new IDs and `completed_at: null`. Target reps and weights appear under each exercise's `target_sets` in `GET /api/workouts/:workoutId`. Its `workout_sets` stays empty until sets are actually logged. A failed copy rolls back the whole operation. Do not automatically retry a start request after a lost response; check history first.
 
-Deleting a template keeps original and previously started workouts, including their targets. Template controls and target display in the frontend are still to be added.
+Deleting a template keeps original and previously started workouts, including their targets. The frontend Workouts screen provides template saving, browsing, reuse, confirmed deletion and target display.
 
 ## Workout progress
 
@@ -229,6 +229,3 @@ node backend/tests/integration/workout-lock.mjs /private/tmp/grgf-lock-check
 This creates a temporary local PostgreSQL database and checks saves, completion, rollbacks,
 queued saves and independent workouts using separate connections. The database is stopped
 and its test data removed afterwards. Run this check explicitly when changing the locking SQL.
-
-## Future Work
-Future work includes frontend controls for editing workouts and managing saved templates, and progress graphs.

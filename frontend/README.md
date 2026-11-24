@@ -68,7 +68,7 @@ Automated tests use mocked Express responses and storage and perform no live wri
 
 Dashboard > Workouts opens the latest 50 session summaries in API order, with
 local date/time and ongoing/completed labels. History can be refreshed; ongoing
-workouts can be resumed and completed workouts viewed without edit controls.
+workouts can be resumed and both ongoing and completed workouts can be corrected.
 Selecting or starting a workout puts its ID in `/workouts?workoutId=<uuid>`.
 Refresh reloads that session from Express. Use Workout history to return to the list.
 
@@ -77,9 +77,9 @@ and completes the workout. Exercise names accept ASCII letters only, e.g.
 `BenchPress`; no spaces or digits. Reps are positive whole numbers. Weight is a
 finite number >= 0 kg; use 0 for an unweighted set. Exercise and set positions
 continue from the largest server-returned position; recorded data displays in
-position order. Completed workouts are read-only.
+position order. Completed workouts keep their original completion time when corrected.
 
-All six existing workout endpoint types are used through Express, with the
+Workout and template requests go through Express, with the
 current verified bearer token. The existing shared auth hook handles restoration,
 foreground checks, expiry and logout. Account/workout scopes, stored-token checks
 and cancelled requests prevent older responses from replacing current data.
@@ -90,8 +90,18 @@ lost response does not automatically repeat a save. If that read also fails,
 writes stay disabled until Reload workout succeeds. Inputs remain after failed
 saves. Requests time out after ten seconds; no mutation is automatically retried.
 
+Use Edit exercise or Edit set to open an inline form with current values. Save
+updates the existing entry; Cancel makes no request. Only changed set fields are
+sent, preserving an untouched weight or reps value changed elsewhere. One editor
+opens at a time; finish or cancel it before another mutation. Reps, set numbers
+and exercise orders are bounded by the database integer maximum (2147483647).
+Completed workouts allow corrections, while adding new entries and completing
+them again remain unavailable. Drafts and late responses are scoped to the login
+and workout. On mobile, the form adjusts for the keyboard; real device checks
+remain necessary in addition to mocked tests.
+
 MVP limitations:
-- History is capped at 50; no pagination, statistics, templates or editing/deleting.
+- Workout history is capped at 50; no history pagination, statistics or removal of exercises/sets.
 - The backend has no idempotency key for starting a workout. If the start response
   is lost, recent history is refreshed and the UI asks the user to check ongoing
   sessions before starting another. A delayed server commit cannot be ruled out.
@@ -120,20 +130,53 @@ Run these in separate terminals. Use your existing test accounts, then:
    disable during saving and issue one write. Input clears only when saved.
 6. Use Workout history, resume the ongoing session, then refresh. Recorded
    exercises and sets should remain. Log out/in and resume it from history.
-7. Complete the workout. Wait for confirmation; exercise/set/completion controls
-   should disappear. Return to history, open View details and confirm read-only data.
+7. Complete the workout. Addition/completion controls should disappear, with Edit
+   exercise and Edit set still available. Correct reps or weight and rename an
+   exercise, then reload and confirm the changes persisted and completion time stayed the same.
+   Check Cancel makes no change, invalid/oversized reps and negative weight retain
+   input, and repeated Save presses issue one PATCH. Check the inline forms at a
+   narrow viewport and on a device with the keyboard open.
 8. Block `*/api/workouts*` in DevTools. Check load-error retry and failed-save
    input preservation. Unblock and reload before retrying any uncertain save.
    For a lost Start response, inspect recent ongoing sessions before another start.
 9. In two tabs, open the same ongoing workout. Add an exercise in one, then add
    from the stale tab. Its 409 should reload current entries and preserve unsaved
-   input. Completion in another tab should likewise reload into read-only mode.
+   input. Completion in another tab should reload into a completed view that allows corrections.
 10. With requests delayed, log out, use Back/Forward, and sign in as another user.
     No prior account's history, forms or late completion messages should appear.
     An old account's workout URL should show not found for the second account.
 
 The automated workout suite uses the real screen/hooks with mocked Express
 responses, lifecycle, storage and clocks. It makes no live Supabase requests.
+
+### Saved templates
+
+Open Saved templates inside Workouts; it adds no route or extra navigation tab.
+From an ongoing or completed workout with at least one exercise, enter a
+Template name (1-100 characters) and choose Save template. The same signed-in
+account can view its private templates on mobile and web through the backend.
+Use View template to inspect targets and Load more templates for later pages of 50.
+
+Start workout creates a new session with copied targets and no performed sets.
+The next matching target prefills reps and weight, which remain editable. Only
+Save set records a performed set. Without a matching target, reps stay blank and
+the last recorded weight is suggested, or 0 kg when no sets have been recorded.
+Template targets remain separate from the actual logged values.
+
+Delete template opens an inline confirmation with Keep template and Confirm
+delete template. Deletion keeps past workouts and copied session targets.
+Changing or deleting a template refreshes the list from its first page.
+Saving templates and starting workouts are never automatically retried after a
+lost response. Check saved templates or history before trying again. If a
+refresh fails or a template request is interrupted during session verification,
+the UI offers explicit reload/refresh controls before further writes.
+
+Apply `backend/sql/workout-templates.sql` before testing these controls. For live
+checks, save and view a template, start from it, log one prefilled set, then delete
+the template and confirm both workouts remain. Check a second account sees none
+of the first account's templates. Confirm loading/errors, Keep/Cancel, narrow
+layouts and mobile keyboards. Automated template tests use synthetic responses;
+real browser/device and Supabase smoke checks are separate.
 
 ## Food budget
 
