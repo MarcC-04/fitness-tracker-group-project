@@ -34,6 +34,19 @@ function server(f, initial = []) {
       const { user_id, ...detail } = item;
       return reply(200, detail);
     }
+    if (options.method === 'PATCH' && parts[1] === 'exercises') {
+      const target = item.workout_exercises.find(value => value.id === parts[2]);
+      if (!target) return reply(404, { error: 'Exercise not found.' });
+      if (parts.length === 3) {
+        target.exercise_name = body.exerciseName.toUpperCase();
+        const { workout_sets, ...saved } = target;
+        return reply(200, { ...saved, workout_id: item.id });
+      }
+      const saved = target.workout_sets.find(value => value.id === parts[4]);
+      if (!saved) return reply(404, { error: 'Set not found.' });
+      Object.assign(saved, body);
+      return reply(200, { ...saved, workout_exercise_id: target.id });
+    }
     if (item.completed_at) return reply(409, { error: 'Workout is already completed.' });
     if (parts[1] === 'complete') {
       item.completed_at = '2026-11-20T11:00:00Z';
@@ -118,7 +131,7 @@ test('A complete workout journey saves exercises and numeric sets, completes, re
   assert.deepEqual(JSON.parse(writes(f)[1].body), { setNumber: 1, reps: 12, weight: 42.5 });
   assert.equal(screen.field('Reps (1. BENCHPRESS)').value, '');
   await screen.button('Complete workout').onPress(); await flush();
-  assert.match(screen.text(), /read-only/); assert.match(screen.text(), /Workout completed/);
+  assert.match(screen.text(), /You can still edit/); assert.match(screen.text(), /Workout completed/);
   assert.equal(hasButton(screen, 'Add exercise'), false);
   assert.equal(hasButton(screen, 'Complete workout'), false);
   assert.equal(hasButton(screen, 'Save set (1. BENCHPRESS)'), false);
@@ -127,11 +140,11 @@ test('A complete workout journey saves exercises and numeric sets, completes, re
   assert.match(screen.text(), /Recent workouts/);
   screen.button('View details').onPress(); await flush();
   assert.match(screen.text(), /Set 1: 12 reps at 42.5 kg/);
-  assert.match(screen.text(), /read-only/);
+  assert.match(screen.text(), /You can still edit/);
   assert.equal(writes(f).length, 3);
   screen.blur();
   const reopened = await f.restore('workouts', undefined, { workoutId });
-  assert.match(reopened.text(), /read-only/);
+  assert.match(reopened.text(), /You can still edit/);
   assert.match(reopened.text(), /Set 1: 12 reps at 42.5 kg/);
   reopened.blur();
 });
@@ -171,7 +184,7 @@ for (const name of ['', 'Bench Press', 'Squat2', 'Pull-up']) {
     screen.blur();
   });
 }
-for (const [field, value] of [['Reps', '0'], ['Reps', '2.5'], ['Reps', ''], ['Weight in kg', '-1'], ['Weight in kg', 'Infinity'], ['Weight in kg', '']]) {
+for (const [field, value] of [['Reps', '0'], ['Reps', '2.5'], ['Reps', '2147483648'], ['Reps', ''], ['Weight in kg', '-1'], ['Weight in kg', 'Infinity'], ['Weight in kg', '']]) {
   test('Set validation blocks ' + field + ': ' + value, async () => {
     const { f, screen } = await workoutFixture({ workout_exercises: [exercise()] });
     screen.field('Reps (1. BENCHPRESS)').onChangeText('10');
@@ -185,6 +198,7 @@ for (const [field, value] of [['Reps', '0'], ['Reps', '2.5'], ['Reps', ''], ['We
 test('Exercise/set positions continue after the highest recorded order and zero kg is supported', async () => {
   const { f, screen } = await workoutFixture({ workout_exercises: [exercise(10, 3, [set(20, 4)])] });
   screen.field('Reps (3. BENCHPRESS)').onChangeText('5');
+  screen.field('Weight in kg (3. BENCHPRESS)').onChangeText('0');
   await screen.button('Save set (3. BENCHPRESS)').onPress(); await flush();
   assert.deepEqual(JSON.parse(writes(f)[0].body), { setNumber: 5, reps: 5, weight: 0 });
   screen.field('Exercise name').onChangeText('Squat');
@@ -251,7 +265,7 @@ for (const operation of ['exercise', 'set', 'complete']) {
     assert.match(screen.text(), /Exercise saved|Set saved|Workout completed/);
     if (operation === 'exercise') assert.equal(screen.field('Exercise name').value, '');
     if (operation === 'set') assert.equal(screen.field('Reps (1. BENCHPRESS)').value, '');
-    if (operation === 'complete') assert.match(screen.text(), /read-only/);
+    if (operation === 'complete') assert.match(screen.text(), /You can still edit/);
     screen.blur();
   });
 }
@@ -323,7 +337,7 @@ for (const operation of ['start', 'exercise', 'set', 'complete']) {
     f.handleWorkoutRequest = store.handler;
     const call = writes(f)[0];
     pending.resolve(await store.handler(call.url, call)); await first; await flush();
-    if (operation === 'complete') assert.match(screen.text(), /read-only/);
+    if (operation === 'complete') assert.match(screen.text(), /You can still edit/);
     screen.blur();
   });
 }
@@ -443,12 +457,13 @@ test('A failed set save retains both numeric inputs for retry', async () => {
   screen.blur();
 });
 
-test('A completed-workout conflict reloads into a read-only view', async () => {
+test('A completed-workout conflict removes additions and keeps corrections available', async () => {
   const { f, screen, store, workoutId } = await workoutFixture({ workout_exercises: [exercise()] });
   screen.field('Reps (1. BENCHPRESS)').onChangeText('10');
   store.rows.get(workoutId).completed_at = '2026-11-20T11:00:00Z';
   await screen.button('Save set (1. BENCHPRESS)').onPress(); await flush();
-  assert.match(screen.text(), /read-only/);
+  assert.match(screen.text(), /You can still edit/);
+  assert.equal(screen.button('Edit exercise (1. BENCHPRESS)').disabled, false);
   assert.equal(hasButton(screen, 'Add exercise'), false);
   assert.equal(hasButton(screen, 'Complete workout'), false);
   assert.equal(hasButton(screen, 'Save set (1. BENCHPRESS)'), false);
@@ -487,5 +502,231 @@ test('A late start response cannot navigate over a new login', async () => {
   assert.match(screen.text(), /No workouts yet/);
   assert.deepEqual(screen.routes, []);
   assert.equal(JSON.parse(f.raw).access_token, 'replacement-token');
+  screen.blur();
+});
+
+for (const platform of ['web', 'ios']) {
+  for (const completed of [false, true]) {
+    test(`${platform}: corrections preserve IDs, positions and times in ${completed ? 'a completed' : 'an ongoing'} workout`, async () => {
+      const completed_at = completed ? '2026-11-20T11:00:00Z' : null;
+      const { f, screen, store, workoutId } = await workoutFixture({
+        completed_at, workout_exercises: [exercise(10, 1, [set()])],
+      }, platform);
+      screen.button('Edit exercise (1. BENCHPRESS)').onPress();
+      assert.equal(screen.field('New exercise name').value, 'BENCHPRESS');
+      screen.field('New exercise name').onChangeText('Squat');
+      await screen.button('Save exercise name').onPress(); await flush();
+      assert.match(screen.text(), /1. SQUAT/);
+      assert.equal(writes(f)[0].method, 'PATCH');
+      assert.ok(writes(f)[0].url.endsWith(`/workouts/${workoutId}/exercises/${uuid(10)}`));
+      assert.deepEqual(JSON.parse(writes(f)[0].body), { exerciseName: 'Squat' });
+
+      screen.button('Edit set 1 (1. SQUAT)').onPress();
+      assert.equal(screen.field('Edit reps').value, '10');
+      assert.equal(screen.field('Edit weight in kg').value, '40');
+      screen.field('Edit weight in kg').onChangeText('42.5');
+      await screen.button('Save set changes').onPress(); await flush();
+      assert.match(screen.text(), /Set 1: 10 reps at 42.5 kg/);
+      assert.equal(writes(f)[1].method, 'PATCH');
+      assert.ok(writes(f)[1].url.endsWith(`/exercises/${uuid(10)}/sets/${uuid(20)}`));
+      assert.deepEqual(JSON.parse(writes(f)[1].body), { weight: 42.5 });
+      const saved = store.rows.get(workoutId);
+      assert.equal(saved.completed_at, completed_at);
+      assert.equal(saved.started_at, '2026-11-20T10:00:00Z');
+      assert.equal(saved.workout_exercises[0].id, uuid(10));
+      assert.equal(saved.workout_exercises[0].workout_sets[0].id, uuid(20));
+      assert.equal(saved.workout_exercises[0].workout_sets[0].set_number, 1);
+      assert.equal(hasButton(screen, 'Add exercise'), !completed);
+      screen.blur();
+    });
+  }
+}
+
+test('Cancel and unchanged set forms make no write, and only one editor is active', async () => {
+  const { f, screen } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit exercise (1. BENCHPRESS)').onPress();
+  screen.field('New exercise name').onChangeText('Squat');
+  assert.equal(screen.button('Edit set 1 (1. BENCHPRESS)').disabled, true);
+  assert.equal(screen.button('Complete workout').disabled, true);
+  screen.button('Cancel edit').onPress();
+  assert.match(screen.text(), /1. BENCHPRESS/);
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  screen.field('Edit reps').onChangeText('8');
+  screen.button('Cancel edit').onPress();
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  assert.equal(screen.field('Edit reps').value, '10');
+  await screen.button('Save set changes').onPress(); await flush();
+  assert.equal(writes(f).length, 0);
+  assert.equal(hasButton(screen, 'Save set changes'), false);
+  screen.blur();
+});
+
+test('Changing reps preserves a weight changed in another tab', async () => {
+  const { f, screen, store, workoutId } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  screen.field('Edit reps').onChangeText('8');
+  store.rows.get(workoutId).workout_exercises[0].workout_sets[0].weight = 50;
+  await screen.button('Save set changes').onPress(); await flush();
+  assert.deepEqual(JSON.parse(writes(f)[0].body), { reps: 8 });
+  assert.match(screen.text(), /Set 1: 8 reps at 50 kg/);
+  screen.blur();
+});
+
+for (const position of ['exercise', 'set']) {
+  test(`A full database ${position} position range is blocked before sending a write`, async () => {
+    const { f, screen } = await workoutFixture({ workout_exercises: [
+      exercise(10, position === 'exercise' ? 2147483647 : 1, [set(20, position === 'set' ? 2147483647 : 1)]),
+    ] });
+    if (position === 'exercise') {
+      screen.field('Exercise name').onChangeText('Squat');
+      await screen.button('Add exercise').onPress();
+    } else {
+      screen.field('Reps (1. BENCHPRESS)').onChangeText('10');
+      await screen.button('Save set (1. BENCHPRESS)').onPress();
+    }
+    assert.match(screen.text(), /No more .* positions/);
+    assert.equal(writes(f).length, 0);
+    screen.blur();
+  });
+}
+
+for (const [field, value] of [
+  ['New exercise name', ''], ['New exercise name', 'Bench Press'], ['New exercise name', 'Squat2'],
+  ['Edit reps', '0'], ['Edit reps', '2.5'], ['Edit reps', '2147483648'], ['Edit reps', ''],
+  ['Edit weight in kg', '-1'], ['Edit weight in kg', 'Infinity'], ['Edit weight in kg', ''],
+]) {
+  test(`Invalid correction ${field}: ${value} keeps the form and never sends a write`, async () => {
+    const { f, screen } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+    const rename = field === 'New exercise name';
+    screen.button(rename ? 'Edit exercise (1. BENCHPRESS)' : 'Edit set 1 (1. BENCHPRESS)').onPress();
+    screen.field(field).onChangeText(value);
+    await screen.button(rename ? 'Save exercise name' : 'Save set changes').onPress(); await flush();
+    assert.match(screen.text(), /letters only|positive whole number|greater than or equal/);
+    assert.equal(screen.field(field).value, value);
+    assert.equal(writes(f).length, 0);
+    screen.blur();
+  });
+}
+
+for (const status of [400, 404, 500]) {
+  test(`A rejected correction (${status}) preserves input for explicit retry`, async () => {
+    const { f, screen, store } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+    screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+    screen.field('Edit weight in kg').onChangeText('0');
+    f.handleWorkoutRequest = (url, options) => options.method === 'PATCH'
+      ? response(status, { error: 'Unable to update set.' }) : store.handler(url, options);
+    await screen.button('Save set changes').onPress(); await flush();
+    assert.equal(screen.field('Edit weight in kg').value, '0');
+    assert.match(screen.text(), /Unable to update set/);
+    f.handleWorkoutRequest = store.handler;
+    await screen.button('Save set changes').onPress(); await flush();
+    assert.match(screen.text(), /Set 1: 10 reps at 0 kg/);
+    screen.blur();
+  });
+}
+
+for (const kind of ['exercise', 'set']) {
+  test(`Repeated save clicks send only one ${kind} correction`, async () => {
+    const { f, screen, store } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+    const rename = kind === 'exercise';
+    screen.button(rename ? 'Edit exercise (1. BENCHPRESS)' : 'Edit set 1 (1. BENCHPRESS)').onPress();
+    screen.field(rename ? 'New exercise name' : 'Edit reps').onChangeText(rename ? 'Squat' : '8');
+    const pending = deferred();
+    f.handleWorkoutRequest = (url, options) => options.method === 'PATCH' ? pending.promise : store.handler(url, options);
+    const title = rename ? 'Save exercise name' : 'Save set changes';
+    const press = screen.button(title).onPress;
+    const saving = press(); await flush();
+    assert.equal(screen.button(title).disabled, true);
+    assert.equal(screen.button('Cancel edit').disabled, true);
+    assert.equal(screen.button('Complete workout').disabled, true);
+    await press();
+    assert.equal(writes(f).length, 1);
+    const call = writes(f)[0];
+    pending.resolve(await store.handler(call.url, call)); await saving; await flush();
+    assert.match(screen.text(), rename ? /1. SQUAT/ : /Set 1: 8 reps/);
+    screen.blur();
+  });
+
+  test(`A lost ${kind} correction response is reconciled without another PATCH`, async () => {
+    const { f, screen, store } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+    const rename = kind === 'exercise';
+    screen.button(rename ? 'Edit exercise (1. BENCHPRESS)' : 'Edit set 1 (1. BENCHPRESS)').onPress();
+    screen.field(rename ? 'New exercise name' : 'Edit reps').onChangeText(rename ? 'Squat' : '8');
+    f.handleWorkoutRequest = async (url, options) => {
+      const result = await store.handler(url, options);
+      if (options.method === 'PATCH') throw new Error('Response lost after commit');
+      return result;
+    };
+    await screen.button(rename ? 'Save exercise name' : 'Save set changes').onPress(); await flush();
+    assert.equal(writes(f).length, 1);
+    assert.equal(hasButton(screen, 'Cancel edit'), false);
+    assert.match(screen.text(), rename ? /Exercise saved/ : /Set saved/);
+    screen.blur();
+  });
+}
+
+test('An uncertain correction stays locked until reload confirms the saved fields', async () => {
+  const { f, screen, store } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  screen.field('Edit reps').onChangeText('8');
+  f.handleWorkoutRequest = async (url, options) => {
+    if (options.method === 'PATCH') { await store.handler(url, options); throw new Error('Lost response'); }
+    return response(500, {});
+  };
+  await screen.button('Save set changes').onPress(); await flush();
+  assert.equal(screen.field('Edit reps').value, '8');
+  assert.equal(screen.button('Save set changes').disabled, true);
+  assert.equal(screen.button('Reload workout').disabled, false);
+  f.handleWorkoutRequest = store.handler;
+  screen.button('Reload workout').onPress(); await flush();
+  assert.equal(hasButton(screen, 'Cancel edit'), false);
+  assert.match(screen.text(), /Set 1: 8 reps at 40 kg/);
+  assert.equal(writes(f).length, 1);
+  screen.blur();
+});
+
+test('An entry removed while editing provides a cancel path after reload', async () => {
+  const { f, screen, store, workoutId } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  screen.field('Edit reps').onChangeText('8');
+  store.rows.get(workoutId).workout_exercises[0].workout_sets = [];
+  await screen.button('Save set changes').onPress(); await flush();
+  assert.match(screen.text(), /no longer available/);
+  screen.button('Cancel edit').onPress();
+  assert.equal(screen.button('Complete workout').disabled, false);
+  assert.equal(writes(f).length, 1);
+  screen.blur();
+});
+
+test('A workout that disappears during an edit still allows navigation to history', async () => {
+  const { f, screen, store, workoutId } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  screen.field('Edit reps').onChangeText('8');
+  store.rows.delete(workoutId);
+  await screen.button('Save set changes').onPress(); await flush();
+  assert.doesNotMatch(screen.text(), /BENCHPRESS|Set 1:/);
+  assert.equal(screen.button('Workout history').disabled, false);
+  assert.equal(screen.button('Back to Dashboard').disabled, false);
+  screen.button('Workout history').onPress(); await flush();
+  assert.match(screen.text(), /No workouts yet/);
+  screen.blur();
+});
+
+test('A late correction cannot restore the old account or its editor', async () => {
+  const { f, screen, store } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  screen.field('Edit reps').onChangeText('8');
+  const pending = deferred();
+  f.handleWorkoutRequest = (url, options) => options.method === 'PATCH' ? pending.promise : store.handler(url, options);
+  const saving = screen.button('Save set changes').onPress(); await flush();
+  f.user = { id: 'replacement-user', email: 'replacement@example.com' };
+  await f.api.saveSession({ ...f.saved(), access_token: 'replacement-token', user: f.user });
+  screen.appState('active'); await flush();
+  pending.resolve(response(200, { ...set(), reps: 8 }));
+  await saving; await flush();
+  assert.doesNotMatch(screen.text(), /BENCHPRESS|Set saved/);
+  assert.equal(hasButton(screen, 'Save set changes'), false);
+  assert.equal(JSON.parse(f.raw).access_token, 'replacement-token');
+  assert.deepEqual(screen.routes, []);
   screen.blur();
 });

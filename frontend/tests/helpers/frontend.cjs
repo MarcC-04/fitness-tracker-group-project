@@ -72,7 +72,7 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], budgetRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], templateRequests: [], budgetRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
@@ -96,6 +96,10 @@ function fixture(platform = 'web') {
         f.workoutRequests.push(call);
         return f.handleWorkoutRequest(url, options);
       }
+      if (url.includes('/api/workout-templates')) {
+        f.templateRequests.push(call);
+        return f.handleTemplateRequest(url, options);
+      }
       if (url.includes('/api/food-purchases')) {
         f.budgetRequests.push(call);
         return f.handleBudgetRequest(url, options);
@@ -111,6 +115,7 @@ function fixture(platform = 'web') {
   f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
   f.handleProgressRequest = async () => response(200, { completed_workouts: [], exercises: [] });
+  f.handleTemplateRequest = async () => response(200, { templates: [], offset: 0, limit: 50 });
   f.profile = { goal: null, level: null, age: null, height_cm: null, weight_kg: null };
   f.handleProfileRequest = async (url, options) => {
     if (options.method === 'PUT') f.profile = { ...f.profile, ...JSON.parse(options.body) };
@@ -218,6 +223,10 @@ function fixture(platform = 'web') {
     const SessionStatus = load('src/components/SessionStatus.tsx', {
       'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
     }, globals).default;
+    const WorkoutTemplates = load('src/components/WorkoutTemplates.tsx', {
+      'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
+    }, globals).default;
+    f.workoutApi = workoutApi;
     const dashboardApi = load('src/lib/dashboard.ts', {
       '../hooks/useProfile': profileHook, './budget': budgetApi,
     }, globals);
@@ -232,6 +241,8 @@ function fixture(platform = 'web') {
       '../lib/dashboard': dashboardApi, '../hooks/useDashboardData': dashboardHook,
       '../components/Button': Button, '../components/TextField': TextField,
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
+      '../components/WorkoutTemplates': WorkoutTemplates,
+      '../lib/workouts': workoutApi,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
       '../constants/theme': { colors: {} }, '../lib/session': f.api,
       '../lib/authRequest': authRequest,
