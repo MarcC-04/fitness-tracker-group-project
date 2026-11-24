@@ -143,6 +143,11 @@ export default function BudgetScreen() {
           <Text style={styles.title}>Food budget</Text>
           <Text style={styles.body}>A clearer view of what your food really costs.</Text>
         </View><View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={loggingOut} /></View></View>
+        <View style={styles.rouletteEntry}>
+          <View style={styles.shrink}><Text style={styles.smallTitle}>A little room for a reward?</Text>
+            <Text style={styles.caption}>Try Treat Roulette with your current week&apos;s balance. Get an estimated treat suggestion or choose to save.</Text></View>
+          <Button title="Spin Your Savings" variant="secondary" disabled={loggingOut || budget.saving} onPress={() => router.push('/treat-roulette')} />
+        </View>
         <View style={[styles.weekCard, wide && styles.weekCardWide]}>
           <View style={styles.weekTitle}><Text style={styles.kicker}>{week === thisWeek ? 'CURRENT WEEK' : week === shiftDate(thisWeek, -7) ? 'PREVIOUS WEEK' : week < thisWeek ? 'PAST WEEK' : 'FUTURE WEEK'}</Text>
             <Text style={styles.weekRange}>{displayDate(week)} – {displayDate(shiftDate(week, 6)!)}</Text><Text style={styles.caption}>Monday to Sunday</Text></View>
@@ -199,6 +204,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 32, fontWeight: '700', marginVertical: 8 },
   body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   caption: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  rouletteEntry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, padding: 18, borderRadius: 14, backgroundColor: '#eaf1e9' },
   weekCard: { borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: 18, gap: 18 },
   weekCardWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekActionsWide: { maxWidth: 560, flex: 1 },
