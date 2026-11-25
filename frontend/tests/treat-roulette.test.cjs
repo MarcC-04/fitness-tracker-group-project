@@ -167,11 +167,12 @@ test('Reduced motion and the explicit instant-result setting skip animation', as
   f.animations[0].finish(); await settle(); assert.equal(result(screen), undefined);
   assert.match(screen.text(), /Reduced motion is on/); screen.blur();
 });
-test('Loading/API failures hide stale results, release controls and offer retry', async () => {
+test('Loading/API failures keep the wheel visible, release controls and offer retry', async () => {
   const { f, screen, store } = await setup();
   f.handleBudgetRequest = async () => response(500, { error: 'Temporary outage' });
   await screen.button('Spin').onPress(); await settle();
   assert.match(screen.text(), /Temporary outage/); assert.equal(result(screen), undefined);
+  assert.ok(screen.nodes().some(node => node.props.testID === 'treat-wheel'));
   assert.equal(screen.button('Retry loading balance').disabled, false);
   f.handleBudgetRequest = store.handler; screen.button('Retry loading balance').onPress(); await settle();
   assert.equal(screen.button('Spin').disabled, false); noWrites(f); screen.blur();
@@ -288,4 +289,97 @@ test('Logout during the result reveal hides private values and ignores a late an
   await screen.button('Log out').onPress(); await settle(); reveal.finish(); await settle();
   assert.equal(result(screen), undefined); assert.equal(f.raw, null);
   assert.doesNotMatch(screen.text(), /Spin Your Savings|Coffee|47.66/); noWrites(f);
+});
+
+
+// Compare the component's type, key and tree position (React's identity), plus
+// the retained Animated.Value. Browser checks additionally assert DOM identity.
+function wheelElement(screen) {
+  function visit(tree, position = []) {
+    if (Array.isArray(tree)) {
+      for (let i = 0; i < tree.length; i++) { const found = visit(tree[i], [...position, i]); if (found) return found; }
+    } else if (tree && typeof tree === 'object') {
+      if (tree.type?.name === 'TreatWheel') return { element: tree, position };
+      return visit(tree.props?.children, [...position, 'children']);
+    }
+    return null;
+  }
+  return visit(screen.render());
+}
+function assertSameWheel(screen, previous) {
+  const next = wheelElement(screen); assert.ok(next, 'The wheel must stay in the rendered tree');
+  assert.equal(next.element.type, previous.element.type); assert.equal(next.element.key, previous.element.key);
+  assert.deepEqual(next.position, previous.position);
+  assert.equal(next.element.props.rotation, previous.element.props.rotation);
+  return next;
+}
+for (const platform of ['web', 'ios', 'android']) test(`${platform}: pending balance checks retain the wheel/cards and block duplicate spins until verified`, async () => {
+  const { f, screen, store } = await setup({ platform, reduced: false });
+  const before = wheelElement(screen), pending = deferred(), calls = f.budgetRequests.length;
+  f.handleBudgetRequest = () => pending.promise;
+  const spin = screen.button('Spin'); spin.onPress(); spin.onPress(); await settle();
+  assertSameWheel(screen, before);
+  assert.match(screen.text(), /\u20ac60.00/); assert.match(screen.text(), /\u20ac12.34/); assert.match(screen.text(), /\u20ac47.66/);
+  assert.equal(screen.button('Checking balance...').disabled, true);
+  assert.equal(f.budgetRequests.length, calls + 1); assert.equal(f.animations.length, 0);
+  screen.button('Checking balance...').onPress(); await settle(); assert.equal(f.budgetRequests.length, calls + 1);
+  const url = f.budgetRequests.at(-1).url;
+  store.target = 150; store.spent = 0;
+  pending.resolve(await store.handler(url)); await settle();
+  assertSameWheel(screen, before); assert.equal(f.animations.length, 1);
+  assert.equal(screen.button('Spinning...').disabled, true);
+  f.animations[0].finish(); await settle();
+  assert.match(screen.text(), /Chocolate bar/); assert.doesNotMatch(screen.text(), /Coffee/);
+  noWrites(f); screen.blur();
+});
+test('A failed pre-spin check preserves the previous result and wheel, never spins stale data, and recovers with fresh eligibility', async () => {
+  const { f, screen, store } = await setup();
+  await screen.button('Spin').onPress(); await settle();
+  const before = wheelElement(screen); assert.equal(before.element.props.selectedId, 'coffee');
+  const pending = deferred(); f.handleBudgetRequest = () => pending.promise; f.random = 0.99;
+  screen.button('Spin again').onPress(); await settle();
+  assert.equal(assertSameWheel(screen, before).element.props.selectedId, 'coffee'); assert.ok(result(screen));
+  assert.match(screen.text(), /\u20ac47.66/); assert.equal(f.animations.length, 0);
+  pending.resolve(response(500, { error: 'Temporary outage' })); await settle();
+  assert.equal(assertSameWheel(screen, before).element.props.selectedId, 'coffee'); assert.ok(result(screen));
+  assert.match(screen.text(), /Temporary outage|last checked balance/);
+  assert.equal(screen.button('Spin again').disabled, false); assert.equal(f.animations.length, 0);
+  store.target = 150; store.spent = 0; f.handleBudgetRequest = store.handler;
+  screen.button('Retry loading balance').onPress(); await settle();
+  assertSameWheel(screen, before); assert.equal(result(screen), undefined, 'A newly unaffordable old suggestion must be cleared');
+  f.random = 0; await screen.button('Spin').onPress(); await settle();
+  assert.match(screen.text(), /Chocolate bar/); assert.doesNotMatch(screen.text(), /Coffee|Temporary outage/);
+  noWrites(f); screen.blur();
+});
+test('Manual balance refresh retains the current selection while pending and after an unchanged balance', async () => {
+  const { f, screen, store } = await setup();
+  await screen.button('Spin').onPress(); await settle();
+  const before = wheelElement(screen), pending = deferred(); f.handleBudgetRequest = () => pending.promise;
+  screen.button('Refresh balance').onPress(); await settle();
+  assert.equal(assertSameWheel(screen, before).element.props.selectedId, 'coffee'); assert.ok(result(screen));
+  assert.equal(screen.button('Spin again').disabled, true);
+  pending.resolve(await store.handler(f.budgetRequests.at(-1).url)); await settle();
+  assert.equal(assertSameWheel(screen, before).element.props.selectedId, 'coffee'); assert.ok(result(screen));
+  assert.equal(screen.button('Spin again').disabled, false);
+  store.target = 150; store.spent = 0; f.handleBudgetRequest = store.handler;
+  const calls = f.budgetRequests.length, refresh = screen.button('Refresh balance');
+  refresh.onPress(); refresh.onPress(); await settle();
+  assert.equal(f.budgetRequests.length, calls + 1);
+  assertSameWheel(screen, before); assert.equal(result(screen), undefined);
+  noWrites(f); screen.blur();
+});
+test('Retained budget data is hidden while a replacement account loads', async () => {
+  const { f, screen } = await setup();
+  f.handleBudgetRequest = async () => response(500, { error: 'Temporary outage' });
+  screen.button('Spin').onPress(); await settle();
+  assert.ok(wheelElement(screen)); assert.match(screen.text(), /\u20ac47.66/);
+  const pending = deferred(); f.handleBudgetRequest = () => pending.promise;
+  f.user = { id: 'another-user', email: 'another@example.com' };
+  await f.api.saveSession({ ...f.saved(), access_token: 'replacement-token' });
+  screen.appState('active'); await settle();
+  assert.equal(wheelElement(screen), null); assert.doesNotMatch(screen.text(), /47.66|12.34|Temporary outage/);
+  assert.match(screen.text(), /Checking your weekly budget/);
+  const week = new URL(f.budgetRequests.at(-1).url).searchParams.get('week');
+  pending.resolve(response(200, summary(week, 500, 50))); await settle();
+  assert.ok(wheelElement(screen)); assert.match(screen.text(), /\u20ac4.50/); noWrites(f); screen.blur();
 });

@@ -48,7 +48,7 @@ export default function TreatRouletteScreen() {
   const valid = allowance !== 'invalid' && catalogue.every(treat => treat.priceCents > 0 && treat.calories > 0);
   const money = budget.summary ? availableCents(budget.summary) : null;
   const options = valid ? eligibleTreats(catalogue, money, allowance as number | null) : [];
-  const selected = visibleOutcome?.phase === 'done' ? visibleOutcome.treat : null;
+  const selected = visibleOutcome && visibleOutcome.phase !== 'spinning' ? visibleOutcome.treat : null;
 
   useEffect(() => {
     const cancel = () => {
@@ -62,13 +62,13 @@ export default function TreatRouletteScreen() {
   }, [key, rotation, reveal]);
 
   function change(patch: Partial<Settings>) { setDraft({ ...settings, ...patch }); }
-  function refresh() {
-    attempt.current++;
-    locked.current = false;
-    animation.current?.stop();
-    revealAnimation.current?.stop();
-    setOutcome(null);
-    void budget.refresh();
+  async function refresh() {
+    if (busy || locked.current) return;
+    const fresh = await budget.refresh();
+    if (!fresh || keyRef.current !== key) return;
+    // Keep a previous result unless the verified balance makes it unaffordable.
+    if (selected?.kind === 'food' && !eligibleTreats(catalogue, availableCents(fresh), allowance as number | null)
+      .some(treat => treat.id === selected.id)) setOutcome(null);
   }
   function showResult(treat: Treat) {
     revealAnimation.current?.stop();
@@ -88,11 +88,12 @@ export default function TreatRouletteScreen() {
     locked.current = true;
     const ticket = ++attempt.current, generation = getSessionGeneration();
     const current = () => ticket === attempt.current && keyRef.current === key && generation === getSessionGeneration() && !isSessionExpired(session);
-    setOutcome({ key, phase: 'checking', treat: null });
+    setOutcome({ key, phase: 'checking', treat: selected });
     // Another screen/device may have logged a purchase since this page loaded.
     const fresh = await budget.refresh();
     if (!current()) return;
-    const balance = fresh ? availableCents(fresh) : null;
+    if (!fresh) { locked.current = false; setOutcome(visibleOutcome); return; }
+    const balance = availableCents(fresh);
     const eligible = balance !== null && balance > 0 ? eligibleTreats(catalogue, balance, allowance as number | null) : [];
     const treat = selectTreat(eligible);
     if (!treat) { locked.current = false; setOutcome(null); return; }
@@ -132,8 +133,9 @@ export default function TreatRouletteScreen() {
           onFocus={() => setFocusedAction('refresh')} onBlur={() => setFocusedAction('')}
           style={({ pressed }) => [styles.quietAction, pressed && styles.pressed, busy && styles.disabled, focusedAction === 'refresh' && styles.focused]}>
           <Text style={styles.quietText}>Refresh balance</Text></Pressable></View>
-      {budget.loading ? <Text style={styles.body} accessibilityLiveRegion="polite">Checking your weekly budget...</Text> : null}
+      {budget.loading && !budget.summary ? <Text style={styles.body} accessibilityLiveRegion="polite">Checking your weekly budget...</Text> : null}
       {budget.error ? <View style={styles.errorBox}><Text accessibilityRole="alert" style={styles.error}>{budget.error}</Text>
+        {budget.summary ? <Text style={styles.caption}>Showing your last checked balance. Retry before making a spending decision.</Text> : null}
         <Button title="Retry loading balance" disabled={!!busy} onPress={refresh} /></View> : null}
       {budget.summary ? <>
         <View style={[styles.metrics, compact && styles.metricsCompact]}>
