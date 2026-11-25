@@ -25,7 +25,10 @@ export function useTreatBudget(session: Session | null, retryAuthentication: () 
   const load = useCallback(async (scope: Scope): Promise<WeeklyBudget | null> => {
     if (!current(scope) || scope.busy) return null;
     scope.busy = true;
-    setState({ owner: scope.owner, summary: null, loading: true, error: '' });
+    // Retain display data only for this verified owner. Callers must use the
+    // returned fresh summary, never this snapshot, to authorise a new spin.
+    setState(previous => ({ owner: scope.owner, summary: previous.owner === scope.owner ? previous.summary : null,
+      loading: true, error: '' }));
     try {
       const data = await budgetRequest(scope.session, scope.generation, scope.controller.signal, `/api/food-purchases/weekly?week=${week}`);
       const summary = weeklyBudget(data, week);
@@ -35,8 +38,8 @@ export function useTreatBudget(session: Session | null, retryAuthentication: () 
       return summary;
     } catch (error) {
       if (!current(scope)) return null;
-      setState({ owner: scope.owner, summary: null, loading: false,
-        error: error instanceof BudgetError ? error.message : 'Unable to load your weekly budget. Please try again.' });
+      setState(previous => ({ owner: scope.owner, summary: previous.owner === scope.owner ? previous.summary : null, loading: false,
+        error: error instanceof BudgetError ? error.message : 'Unable to load your weekly budget. Please try again.' }));
       if (error instanceof BudgetError && error.status === 401 && rechecked.current !== scope.owner) {
         rechecked.current = scope.owner;
         authRetry.current();
