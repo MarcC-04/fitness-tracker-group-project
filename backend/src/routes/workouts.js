@@ -313,6 +313,25 @@ router.patch("/:workoutId/complete", queueWorkoutOperation(async (req, res) => {
         });
     }
 }, { completesWorkout: true }));
+// Cancellation and deletion both discard the owned session and its child rows.
+router.delete("/:workoutId", queueWorkoutOperation(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+        const { data, error } = await supabase.from("workouts")
+            .delete()
+            .eq("id", req.params.workoutId)
+            .eq("user_id", req.user.id)
+            .select("id")
+            .maybeSingle();
+
+        if (error) throw error;
+        if (!data) return res.status(404).json({ error: "Workout not found." });
+        return res.status(204).end();
+    } catch {
+        return res.status(500).json({ error: "Unable to delete workout." });
+    }
+}));
+
 // Summary history is bounded and scoped to the verified user.
 router.get("/", async (req, res) => {
     res.set("Cache-Control", "no-store");

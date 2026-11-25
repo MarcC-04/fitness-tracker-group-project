@@ -3,7 +3,7 @@ import { getSessionGeneration, isSessionExpired, Session } from '../lib/session'
 import { createdWorkout, detail, history, isWorkoutId, savedEntry, summary, templateDetail, templatePage,
   TemplateSummary, Workout, WorkoutError, WorkoutSummary, WorkoutTemplate, workoutRequest } from '../lib/workouts';
 
-type Operation = { kind: 'start' } | { kind: 'complete' } |
+type Operation = { kind: 'start' } | { kind: 'complete' } | { kind: 'delete' } |
   { kind: 'exercise'; exerciseName: string; exerciseOrder: number } |
   { kind: 'set'; exerciseId: string; setNumber: number; reps: number; weight: number } |
   { kind: 'editExercise'; exerciseId: string; exerciseName: string } |
@@ -36,7 +36,7 @@ function matches(workout: Workout | null, operation: Operation) {
   }
   return false;
 }
-const savedMessage = (operation: Operation) => operation.kind === 'complete' ? 'Workout completed.' :
+const savedMessage = (operation: Operation) => operation.kind === 'delete' ? 'Workout removed.' : operation.kind === 'complete' ? 'Workout completed.' :
   operation.kind === 'exercise' || operation.kind === 'editExercise' ? 'Exercise saved.' : 'Set saved.';
 
 export function useWorkouts(session: Session | null, retryAuthentication: () => void, workoutId?: string) {
@@ -65,8 +65,24 @@ export function useWorkouts(session: Session | null, retryAuthentication: () => 
   }, []);
 
   const load = useCallback(async (scope: Scope) => {
-    const data = await workoutRequest(scope.session, scope.generation, scope.controller.signal,
-      scope.workoutId ? `/${scope.workoutId}` : '');
+    let data: unknown;
+    try {
+      data = await workoutRequest(scope.session, scope.generation, scope.controller.signal,
+        scope.workoutId ? `/${scope.workoutId}` : '');
+    } catch (error) {
+      const unresolved = pending.current;
+      // Confirm an interrupted DELETE by reading absence, never by repeating it.
+      if (scope.workoutId && unresolved?.owner === scope.owner && unresolved.operation.kind === 'delete' &&
+          error instanceof WorkoutError && error.status === 404) {
+        if (!isCurrent(scope)) return false;
+        pending.current = null;
+        setState(previous => ({ ...previous, owner: scope.owner, workout: null, loaded: true,
+          loading: false, needsReload: false, error: '', message: 'Workout removed.' }));
+        unresolved.onConfirmed?.();
+        return true;
+      }
+      throw error;
+    }
     const workout = scope.workoutId ? detail(data, scope.workoutId) : null;
     const workouts = scope.workoutId ? [] : history(data);
     if (!isCurrent(scope)) return false;
@@ -120,7 +136,7 @@ export function useWorkouts(session: Session | null, retryAuthentication: () => 
   async function mutate(operation: Operation, onConfirmed?: () => void): Promise<string | undefined> {
     const scope = current.current, snapshot = stateRef.current;
     if (!scope || !isCurrent(scope) || scope.busy || snapshot.owner !== owner || !snapshot.loaded || snapshot.needsReload || snapshot.templateNeedsReload) return;
-    const correction = operation.kind === 'editExercise' || operation.kind === 'editSet';
+    const correction = operation.kind === 'editExercise' || operation.kind === 'editSet' || operation.kind === 'delete';
     if (operation.kind !== 'start' && (!snapshot.workout || (snapshot.workout.completed_at !== null && !correction))) return;
     scope.busy = true;
     pending.current = { owner, operation, onConfirmed };
@@ -128,7 +144,7 @@ export function useWorkouts(session: Session | null, retryAuthentication: () => 
     let confirmed = false, failure: unknown;
     try {
       let path = scope.workoutId ? `/${scope.workoutId}` : '';
-      let method = 'POST', body: object = {};
+      let method = 'POST', body: object | undefined = {};
       if (operation.kind === 'exercise') {
         path += '/exercises';
         body = { exerciseName: operation.exerciseName, exerciseOrder: operation.exerciseOrder };
@@ -142,6 +158,7 @@ export function useWorkouts(session: Session | null, retryAuthentication: () => 
         path += `/exercises/${operation.exerciseId}/sets/${operation.setId}`; method = 'PATCH';
         body = operation.changes;
       } else if (operation.kind === 'complete') { path += '/complete'; method = 'PATCH'; }
+      else if (operation.kind === 'delete') { method = 'DELETE'; body = undefined; }
       let result: unknown;
       try {
         result = await workoutRequest(scope.session, scope.generation, scope.controller.signal, path, method, body);
@@ -151,7 +168,9 @@ export function useWorkouts(session: Session | null, retryAuthentication: () => 
           pending.current = null;
           return created.id;
         }
-        if (operation.kind === 'complete') {
+        if (operation.kind === 'delete') {
+          if (result !== null) throw new WorkoutError('Invalid deletion response.');
+        } else if (operation.kind === 'complete') {
           const completed = summary(result);
           if (completed.id !== scope.workoutId || completed.completed_at === null) throw new WorkoutError('Invalid completion response.');
           if (isCurrent(scope)) setState(previous => ({ ...previous,
@@ -169,7 +188,15 @@ export function useWorkouts(session: Session | null, retryAuthentication: () => 
         handleAuth(scope, failure);
         return;
       }
-      if (confirmed) { pending.current = null; onConfirmed?.(); }
+      if (confirmed) {
+        pending.current = null;
+        if (operation.kind === 'delete') {
+          setState(previous => ({ ...previous, workout: null, error: '', message: 'Workout removed.' }));
+          onConfirmed?.();
+          return;
+        }
+        onConfirmed?.();
+      }
       // Never automatically repeat a write. Read authoritative state after a write or conflict.
       try {
         const reconciled = await load(scope);

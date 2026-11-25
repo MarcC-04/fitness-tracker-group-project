@@ -42,6 +42,50 @@ function mockCompletion(id = workoutId) {
     };
 }
 
+describe("Deleting a workout alongside saves", () => {
+    it.each([false, true])("should wait for an earlier save, including a failed save (%s), before deleting", async (fails) => {
+        const gate = deferred();
+        const insert = mockInsert();
+        insert.select.mockReturnValue(gate.promise);
+        const deletion = { ...mockLookup({ id: workoutId }), delete: vi.fn().mockReturnThis() };
+        supabase.from.mockReturnValueOnce(mockLookup(openExercise))
+            .mockReturnValueOnce(insert).mockReturnValueOnce(deletion);
+        const saving = authenticatedRequest("post", setPath, setData);
+        let deleting, responses;
+        try {
+            await vi.waitFor(() => expect(insert.insert).toHaveBeenCalledOnce());
+            deleting = authenticatedRequest("delete", `/api/workouts/${workoutId.toUpperCase()}`);
+            await vi.waitFor(() => expect(getUser).toHaveBeenCalledTimes(2));
+            expect(deletion.delete).not.toHaveBeenCalled();
+        } finally {
+            gate.resolve(fails ? { data: null, error: { code: "failure" } } : { data: [{ id: "saved-set" }], error: null });
+            responses = await Promise.all([saving, ...(deleting ? [deleting] : [])]);
+        }
+        expect(responses.map(response => response.status)).toEqual([fails ? 500 : 201, 204]);
+    });
+
+    it("should return 404 to a set save queued after deletion without inserting it", async () => {
+        const gate = deferred();
+        const deletion = { ...mockLookup(), delete: vi.fn().mockReturnThis() };
+        deletion.maybeSingle.mockReturnValue(gate.promise);
+        const lookup = mockLookup(null);
+        supabase.from.mockReturnValueOnce(deletion).mockReturnValueOnce(lookup);
+        const deleting = authenticatedRequest("delete", `/api/workouts/${workoutId}`);
+        let saving, responses;
+        try {
+            await vi.waitFor(() => expect(deletion.delete).toHaveBeenCalledOnce());
+            saving = authenticatedRequest("post", setPath, setData);
+            await vi.waitFor(() => expect(getUser).toHaveBeenCalledTimes(2));
+            expect(lookup.select).not.toHaveBeenCalled();
+        } finally {
+            gate.resolve({ data: { id: workoutId }, error: null });
+            responses = await Promise.all([deleting, ...(saving ? [saving] : [])]);
+        }
+        expect(responses.map(response => response.status)).toEqual([204, 404]);
+        expect(supabase.from).toHaveBeenCalledTimes(2);
+    });
+});
+
 function authenticatedRequest(method, path, body = {}) {
     return request(app)[method](path)
         .set("Authorization", "Bearer test-token")
