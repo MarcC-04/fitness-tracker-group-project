@@ -14,9 +14,10 @@ type Edit = { kind: 'exercise'; exerciseId: string; name: string; error: string 
   { kind: 'set'; exerciseId: string; setId: string; reps: string; weight: string;
     originalReps: number; originalWeight: number; error: string };
 type Draft = { owner: string; exercise: string; sets: Record<string, { reps: string; weight: string }>; error: string; edit: Edit | null;
-  showTemplates: boolean; templateName: string; templateError: string; deleteTemplateId: string | null };
+  showTemplates: boolean; templateName: string; templateError: string; deleteTemplateId: string | null;
+  confirmRemoval: boolean };
 const EMPTY_DRAFT: Draft = { owner: '', exercise: '', sets: {}, error: '', edit: null,
-  showTemplates: false, templateName: '', templateError: '', deleteTemplateId: null };
+  showTemplates: false, templateName: '', templateError: '', deleteTemplateId: null, confirmRemoval: false };
 const formatDate = (value: string) => new Date(value).toLocaleString();
 
 export default function WorkoutsScreen() {
@@ -167,6 +168,10 @@ export default function WorkoutsScreen() {
       setDraft(previous => previous.owner === api.owner ? { ...previous, deleteTemplateId: null } : previous);
     });
   }
+  async function removeWorkout() {
+    if (disabled || editing || !form.confirmRemoval || !workout) return;
+    await api.mutate({ kind: 'delete' }, () => router.replace('/workouts'));
+  }
 
   if (checking || !session) return <SessionStatus error={sessionError} onRetry={retrySession} />;
 
@@ -289,6 +294,18 @@ export default function WorkoutsScreen() {
               editable={!disabled && !editing} onChangeText={templateName => update(previous => ({ ...previous, templateName, templateError: '' }))} />
             <Button title="Save template" onPress={saveTemplate} disabled={disabled || editing || !workout.workout_exercises.length} />
             {!workout.workout_exercises.length ? <Text style={styles.hint}>Add an exercise before saving a template.</Text> : null}
+          </View>
+          <View style={styles.card}>
+            {form.confirmRemoval ? <>
+              <Text style={styles.cardTitle}>{workout.completed_at ? 'Delete this completed workout?' : 'Cancel this workout?'}</Text>
+              <Text style={styles.hint}>This permanently removes the workout and all its exercises and sets. It cannot be undone. Saved templates are kept.</Text>
+              {workout.completed_at ? <Text style={styles.hint}>It will no longer count in your workout history or progress graphs after refreshing them.</Text> : null}
+              <Button title="Keep workout" variant="secondary" disabled={api.saving || loggingOut}
+                onPress={() => update(previous => ({ ...previous, confirmRemoval: false }))} />
+              <Button title={workout.completed_at ? 'Confirm delete workout' : 'Confirm cancel workout'}
+                onPress={removeWorkout} disabled={disabled || editing} />
+            </> : <Button title={workout.completed_at ? 'Delete workout' : 'Cancel workout'} variant="secondary"
+              onPress={() => update(previous => ({ ...previous, confirmRemoval: true }))} disabled={disabled || editing} />}
           </View>
         </>
       ) : null}

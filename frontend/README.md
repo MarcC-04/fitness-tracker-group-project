@@ -149,6 +149,19 @@ Run these in separate terminals. Use your existing test accounts, then:
 The automated workout suite uses the real screen/hooks with mocked Express
 responses, lifecycle, storage and clocks. It makes no live Supabase requests.
 
+### Cancelling and deleting workouts
+
+Open a session from Workouts. Ongoing sessions show **Cancel workout** and completed
+ones show **Delete workout**. Both require confirmation and permanently remove that
+session's exercises and sets, then return to history. **Keep workout** makes no change.
+Saved templates remain available. Refresh progress graphs after deleting a completed
+session. Removal is disabled during editing and pending requests.
+
+Apply `backend/sql/workout-deletion.sql` before testing against Supabase. Test Keep
+and Confirm on both an ongoing and completed test session, template reuse afterwards,
+and a second account's inability to delete the first account's workout. A lost response
+is checked with GET before retrying; if that check fails, Reload is required.
+
 ### Saved templates
 
 Open Saved templates inside Workouts; it adds no route or extra navigation tab.

@@ -35,6 +35,53 @@ function mockUpdate(data, error = null) {
     };
 }
 
+describe("DELETE /api/workouts/:workoutId", () => {
+    it("should delete only the verified user's workout and return an empty response", async () => {
+        const query = { ...mockLookup({ id: workoutId }), delete: vi.fn().mockReturnThis() };
+        supabase.from.mockReturnValue(query);
+        const response = await request(app).delete(`/api/workouts/${workoutId}`)
+            .set("Authorization", "Bearer test-token").send({ user_id: "another-user" });
+
+        expect(response.status).toBe(204);
+        expect(response.text).toBe("");
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(supabase.from).toHaveBeenCalledExactlyOnceWith("workouts");
+        expect(query.delete).toHaveBeenCalledOnce();
+        expect(query.eq.mock.calls).toEqual([["id", workoutId], ["user_id", testUser.id]]);
+    });
+
+    it("should return the same 404 for a missing or another user's workout", async () => {
+        supabase.from.mockReturnValue({ ...mockLookup(null), delete: vi.fn().mockReturnThis() });
+        const response = await request(app).delete(`/api/workouts/${workoutId}`)
+            .set("Authorization", "Bearer test-token");
+        expect(response.status).toBe(404);
+        expect(response.body).toEqual({ error: "Workout not found." });
+    });
+
+    it("should reject unauthenticated deletion without querying the database", async () => {
+        const response = await request(app).delete(`/api/workouts/${workoutId}`);
+        expect(response.status).toBe(401);
+        expect(supabase.from).not.toHaveBeenCalled();
+    });
+
+    it("should reject invalid workout IDs before querying the database", async () => {
+        const response = await request(app).delete("/api/workouts/not-a-uuid")
+            .set("Authorization", "Bearer test-token");
+        expect(response.status).toBe(400);
+        expect(supabase.from).not.toHaveBeenCalled();
+    });
+
+    it.each(["returned", "thrown"])("should hide a %s database failure", async (failure) => {
+        const query = { ...mockLookup(null, { message: "private database details" }), delete: vi.fn().mockReturnThis() };
+        if (failure === "thrown") query.maybeSingle.mockRejectedValue(new Error("private database details"));
+        supabase.from.mockReturnValue(query);
+        const response = await request(app).delete(`/api/workouts/${workoutId}`)
+            .set("Authorization", "Bearer test-token");
+        expect(response.status).toBe(500);
+        expect(response.body).toEqual({ error: "Unable to delete workout." });
+    });
+});
+
 let getUser;
 beforeEach(() => {
     getUser = vi.fn().mockResolvedValue({
