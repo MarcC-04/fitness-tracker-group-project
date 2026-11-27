@@ -77,8 +77,9 @@ export default function DashboardScreen() {
             <Recovery message={budget.error} label="Retry loading budget" onRetry={budget.reload} disabled={loggingOut} /> :
             budget.data ? <BudgetOverview summary={budget.data} compact /> : null}
           <View style={styles.cardFooter}>
-            <Text style={styles.hint}>Plan your target and manage food purchases.</Text>
+            <Text style={styles.hint}>Plan your target, manage food purchases and log what you eat.</Text>
             <Button title="Food Budget" variant="secondary" onPress={() => router.push('/budget')} disabled={loggingOut} />
+            <Button title="Food Log" variant="secondary" onPress={() => router.push('/food-log')} disabled={loggingOut} />
           </View>
         </View>
 
