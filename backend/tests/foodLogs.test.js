@@ -9,10 +9,11 @@ const userA = { id: "00000000-0000-0000-0000-000000000099", email: "a@example.co
 const userB = { id: "00000000-0000-0000-0000-000000000098", email: "b@example.com" };
 const testDate = "2026-01-01";
 const food = { calories: 200, protein: 20, carbs: 10, fat: 5 };
-const entry = { food_id: "test-food", grams: 150, eaten_at: `${testDate}T12:00:00Z` };
-const endpoints = [["post", "/api/food-logs"], ["get", "/api/food-logs"], ["get", "/api/food-logs/totals"]];
+const entry = { food_id: 1, grams: 150, eaten_at: `${testDate}T12:00:00.000Z` };
+const endpoints = [["post", "/api/food-logs"], ["get", "/api/food-logs"], ["get", "/api/food-logs/totals"], ["delete", "/api/food-logs/1"]];
 let getUser;
 let query;
+let foodLookup;
 
 function authenticated(method, path, token = "token-a") {
     return request(app)[method](path).set("Authorization", `Bearer ${token}`);
@@ -32,8 +33,16 @@ beforeEach(() => {
         eq: vi.fn().mockReturnThis(),
         gte: vi.fn().mockReturnThis(),
         lte: vi.fn().mockResolvedValue({ data: [], error: null }),
+        lt: vi.fn().mockResolvedValue({ data: [], error: null }),
+        delete: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
     };
-    supabase.from.mockReturnValue(query);
+    foodLookup = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: { id: entry.food_id }, error: null }),
+    };
+    supabase.from.mockImplementation((table) => (table === "foods" ? foodLookup : query));
 });
 
 describe.each(endpoints)("%s %s authentication", (method, path) => {
@@ -199,7 +208,7 @@ it("isolates concurrent users' creates, reads and totals despite forged IDs", as
         await new Promise((resolve) => setImmediate(resolve));
         return { data: { user: token === "token-a" ? userA : userB }, error: null };
     });
-    supabase.from.mockImplementation(() => ({
+    supabase.from.mockImplementation((table) => table === "foods" ? foodLookup : ({
         pending: null, owner: null, start: null,
         insert(payload) { this.pending = payload; return this; },
         select() {
@@ -234,4 +243,140 @@ it("isolates concurrent users' creates, reads and totals despite forged IDs", as
     expect(logsB.body).toEqual([createdB.body]);
     expect(totalsA.body).toEqual({ calories: 300, protein: 30, carbs: 15, fat: 7.5 });
     expect(totalsB.body).toEqual({ calories: 500, protein: 50, carbs: 25, fat: 12.5 });
+});
+
+describe("POST /api/food-logs validation", () => {
+    it.each([
+        ["missing food_id", { ...entry, food_id: undefined }],
+        ["string food_id", { ...entry, food_id: "1" }],
+        ["zero food_id", { ...entry, food_id: 0 }],
+        ["fractional food_id", { ...entry, food_id: 1.5 }],
+        ["missing grams", { ...entry, grams: undefined }],
+        ["zero grams", { ...entry, grams: 0 }],
+        ["negative grams", { ...entry, grams: -10 }],
+        ["string grams", { ...entry, grams: "150" }],
+        ["excessive grams", { ...entry, grams: 5001 }],
+        ["date-only eaten_at", { ...entry, eaten_at: testDate }],
+        ["offsetless eaten_at", { ...entry, eaten_at: `${testDate}T12:00:00` }],
+        ["impossible eaten_at", { ...entry, eaten_at: "2026-02-30T12:00:00Z" }],
+        ["hour 24 eaten_at", { ...entry, eaten_at: `${testDate}T24:00:00Z` }],
+        ["bad offset eaten_at", { ...entry, eaten_at: `${testDate}T12:00:00+25:00` }],
+        ["array body", [entry]],
+    ])("rejects %s with 400 before writing", async (label, body) => {
+        const response = await authenticated("post", "/api/food-logs").send(body);
+        expect(response.status).toBe(400);
+        expect(response.body).toHaveProperty("error");
+        expect(query.insert).not.toHaveBeenCalled();
+    });
+
+    it("rejects an unknown food_id with 400", async () => {
+        foodLookup.maybeSingle.mockResolvedValue({ data: null, error: null });
+        const response = await authenticated("post", "/api/food-logs").send(entry);
+        expect(response.status).toBe(400);
+        expect(response.body).toEqual({ error: "food_id does not match an existing food." });
+        expect(foodLookup.eq).toHaveBeenCalledWith("id", entry.food_id);
+        expect(query.insert).not.toHaveBeenCalled();
+    });
+
+    it("normalises an offset eaten_at to UTC", async () => {
+        query.select.mockResolvedValue({ data: [{ id: 1 }], error: null });
+        const response = await authenticated("post", "/api/food-logs").send({ ...entry, eaten_at: "2026-07-01T23:30:00+01:00" });
+        expect(response.status).toBe(201);
+        expect(query.insert).toHaveBeenCalledWith({ user_id: userA.id, ...entry, eaten_at: "2026-07-01T22:30:00.000Z" });
+    });
+
+    it("defaults eaten_at to now when omitted", async () => {
+        query.select.mockResolvedValue({ data: [{ id: 1 }], error: null });
+        const before = Date.now();
+        const response = await authenticated("post", "/api/food-logs").send({ food_id: 1, grams: 50 });
+        expect(response.status).toBe(201);
+        const eaten = Date.parse(query.insert.mock.calls[0][0].eaten_at);
+        expect(eaten).toBeGreaterThanOrEqual(before);
+        expect(eaten).toBeLessThanOrEqual(Date.now());
+    });
+
+    it("hides database diagnostics", async () => {
+        query.select.mockResolvedValue({ data: null, error: { message: "Private diagnostic" } });
+        const response = await authenticated("post", "/api/food-logs").send(entry);
+        expect(response.status).toBe(500);
+        expect(JSON.stringify(response.body)).not.toContain("Private diagnostic");
+    });
+});
+
+describe.each(["/api/food-logs", "/api/food-logs/totals"])("GET %s local-day ranges", (path) => {
+    const from = "2026-07-01T00:00:00+01:00";
+    const to = "2026-07-02T00:00:00+01:00";
+
+    it("filters from inclusive to exclusive, converted to UTC", async () => {
+        const response = await authenticated("get", path).query({ from, to });
+        expect(response.status).toBe(200);
+        expect(query.eq).toHaveBeenCalledExactlyOnceWith("user_id", userA.id);
+        expect(query.gte).toHaveBeenCalledWith("eaten_at", "2026-06-30T23:00:00.000Z");
+        expect(query.lt).toHaveBeenCalledWith("eaten_at", "2026-07-01T23:00:00.000Z");
+        expect(query.lte).not.toHaveBeenCalled();
+    });
+
+    it("prefers from/to over date", async () => {
+        const response = await authenticated("get", path).query({ from, to, date: testDate });
+        expect(response.status).toBe(200);
+        expect(query.lt).toHaveBeenCalled();
+        expect(query.lte).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["missing to", { from }],
+        ["missing from", { to }],
+        ["offsetless", { from: "2026-07-01T00:00:00", to }],
+        ["reversed", { from: to, to: from }],
+        ["empty", { from, to: from }],
+        ["over 48 hours", { from, to: "2026-07-03T00:00:01+01:00" }],
+        ["invalid date", { date: "2026-02-30" }],
+        ["malformed date", { date: "yesterday" }],
+    ])("rejects %s with 400", async (label, params) => {
+        const response = await authenticated("get", path).query(params);
+        expect(response.status).toBe(400);
+        expect(supabase.from).not.toHaveBeenCalled();
+    });
+});
+
+describe("DELETE /api/food-logs/:logId", () => {
+    it("deletes only the verified user's entry", async () => {
+        query.maybeSingle.mockResolvedValue({ data: { id: 7 }, error: null });
+        const response = await authenticated("delete", `/api/food-logs/7?user_id=${userB.id}`).send({ user_id: userB.id });
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({ id: 7 });
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(supabase.from).toHaveBeenCalledWith("food_logs");
+        expect(query.delete).toHaveBeenCalled();
+        expect(query.eq).toHaveBeenCalledWith("id", 7);
+        expect(query.eq).toHaveBeenCalledWith("user_id", userA.id);
+        expect(query.eq).not.toHaveBeenCalledWith("user_id", userB.id);
+    });
+
+    it("accepts UUID ids", async () => {
+        const id = "11111111-2222-4333-8444-555555555555";
+        query.maybeSingle.mockResolvedValue({ data: { id }, error: null });
+        const response = await authenticated("delete", `/api/food-logs/${id}`);
+        expect(response.status).toBe(200);
+        expect(query.eq).toHaveBeenCalledWith("id", id);
+    });
+
+    it("returns 404 for a missing or another user's entry", async () => {
+        const response = await authenticated("delete", "/api/food-logs/7");
+        expect(response.status).toBe(404);
+        expect(response.body).toEqual({ error: "Food log entry not found." });
+    });
+
+    it.each(["0", "abc", "1.5", "-1", "99999999999999999"])("rejects id %s with 400", async (id) => {
+        const response = await authenticated("delete", `/api/food-logs/${id}`);
+        expect(response.status).toBe(400);
+        expect(supabase.from).not.toHaveBeenCalled();
+    });
+
+    it("hides database diagnostics", async () => {
+        query.maybeSingle.mockResolvedValue({ data: null, error: { message: "Private diagnostic" } });
+        const response = await authenticated("delete", "/api/food-logs/7");
+        expect(response.status).toBe(500);
+        expect(JSON.stringify(response.body)).not.toContain("Private diagnostic");
+    });
 });
