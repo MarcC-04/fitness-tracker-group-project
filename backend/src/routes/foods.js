@@ -2,6 +2,82 @@ import { Router } from "express";
 import { supabase } from "../supabase.js";
 
 const router = Router();
+const BARCODE = /^(?:[0-9]{8}|[0-9]{12,14})$/;
+const OFF_TIMEOUT_MS = 5000;
+
+function invalidBarcode(res) {
+    return res.status(400).json({ error: "barcode must contain 8, 12, 13 or 14 digits." });
+}
+
+function cachedFood(barcode) {
+    return supabase.from("foods").select("*").eq("barcode", barcode).maybeSingle();
+}
+
+function isObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validNutrient(value) {
+    return Number.isFinite(value) && value >= 0;
+}
+
+function mapProduct(product, barcode) {
+    if (!isObject(product) || !isObject(product.nutriments)) return null;
+
+    const name = product.product_name ?? "Unknown product";
+    if (typeof name !== "string" || name.includes("\0")) return null;
+
+    const nutriments = product.nutriments;
+    let calories = nutriments["energy-kcal_100g"];
+    // OFF's energy_100g and energy-kj_100g are in kJ, independent of energy_unit.
+    if (calories === undefined || calories === null) {
+        const kilojoules = nutriments["energy-kj_100g"] ?? nutriments.energy_100g;
+        if (!validNutrient(kilojoules)) return null;
+        calories = kilojoules / 4.184;
+    }
+
+    const nutrients = {
+        calories,
+        protein: nutriments.proteins_100g,
+        carbs: nutriments.carbohydrates_100g,
+        fat: nutriments.fat_100g,
+    };
+    // Food-log totals require every value; unknown must never become zero.
+    if (!Object.values(nutrients).every(validNutrient)) return null;
+
+    return { name: name.trim() || "Unknown product", ...nutrients, barcode };
+}
+
+async function fetchProduct(barcode) {
+    const controller = new AbortController();
+    let timer;
+    const deadline = new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+            reject(new DOMException("Food database request timed out", "TimeoutError"));
+            controller.abort();
+        }, OFF_TIMEOUT_MS);
+    });
+
+    try {
+        // One deadline covers both fetching headers and reading/parsing the body.
+        return await Promise.race([
+            (async () => {
+                const response = await fetch(
+                    "https://world.openfoodfacts.org/api/v2/product/" + encodeURIComponent(barcode) +
+                    ".json?fields=product_name,nutriments",
+                    {
+                        headers: { "User-Agent": "GetFitGetRich/1.0 (CS353 student project)" },
+                        signal: controller.signal,
+                    }
+                );
+                return { response, data: response.ok ? await response.json() : null };
+            })(),
+            deadline,
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 router.get("/", async (req, res) => {
     const { data, error } = await supabase.from("foods").select("*");
@@ -26,6 +102,73 @@ router.post("/", async (req, res) => {
     }
 
     res.status(201).json(data[0]);
+});
+
+router.get(["/barcode", "/barcode/:barcode"], async (req, res) => {
+    const { barcode } = req.params;
+    if (typeof barcode !== "string" || !BARCODE.test(barcode)) return invalidBarcode(res);
+
+    const { data: existing, error } = await cachedFood(barcode);
+
+    if (error) {
+        return res.status(500).json({ error: error.message });
+    }
+
+    if (existing) {
+        return res.status(200).json(existing);
+    }
+
+    let off;
+    try {
+        off = await fetchProduct(barcode);
+    } catch (error) {
+        const timedOut = error?.name === "TimeoutError";
+        return res.status(timedOut ? 504 : 502).json({
+            error: timedOut ? "Food database request timed out" : "Food database unavailable",
+        });
+    }
+
+    if (off.response.status === 404) {
+        return res.status(404).json({ error: "Food not found" });
+    }
+    if (!off.response.ok) {
+        return res.status(502).json({ error: "Food database unavailable" });
+    }
+
+    if (!isObject(off.data) || (off.data.status !== 0 && off.data.status !== 1)) {
+        return res.status(502).json({ error: "Food database returned an invalid response" });
+    }
+    if (off.data.status === 0) {
+        return res.status(404).json({ error: "Food not found" });
+    }
+
+    const food = mapProduct(off.data.product, barcode);
+    if (!food) {
+        return res.status(502).json({ error: "Food database returned invalid or incomplete product data" });
+    }
+
+    const { data: saved, error: insertError } = await supabase
+        .from("foods")
+        .insert(food)
+        .select()
+        .single();
+
+    if (insertError?.code === "23505") {
+        const { data: concurrent, error: readError } = await cachedFood(barcode);
+        if (readError) return res.status(500).json({ error: readError.message });
+        if (concurrent) return res.status(200).json(concurrent);
+    }
+    if (insertError) {
+        return res.status(500).json({ error: insertError.message });
+    }
+
+    res.status(201).json(saved);
+});
+
+// Express decodes route parameters before invoking the handler.
+router.use("/barcode", (error, req, res, next) => {
+    if (error instanceof URIError) return invalidBarcode(res);
+    next(error);
 });
 
 export default router;
