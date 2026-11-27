@@ -103,7 +103,7 @@ export function savedBudget(value: unknown, userId: string) {
 // Use the shared verified session, checking storage identity before and after I/O.
 // Authentication lifecycle and logout remain owned by useAuthenticatedSession.
 export async function budgetRequest(session: Session, generation: number, parent: AbortSignal,
-  path: string, method = 'GET', body?: object): Promise<unknown> {
+  path: string, method = 'GET', body?: object, service = 'budget'): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   const cancel = () => { clearTimeout(timer); controller.abort(); };
@@ -126,14 +126,14 @@ export async function budgetRequest(session: Session, generation: number, parent
     if (response.status < 200 || response.status >= 300) {
       const data = await response.json().catch(() => null);
       throw new BudgetError(typeof data?.error === 'string' ? data.error :
-        response.status === 429 ? 'Too many requests. Please wait and try again.' : 'The budget service is unavailable. Please try again.', response.status);
+        response.status === 429 ? 'Too many requests. Please wait and try again.' : `The ${service} service is unavailable. Please try again.`, response.status);
     }
     const data: unknown = await response.json();
     await check();
     return data;
   } catch (error) {
     if (error instanceof BudgetError) throw error;
-    throw new BudgetError('Unable to reach the budget service. Check your connection and try again.');
+    throw new BudgetError(`Unable to reach the ${service} service. Check your connection and try again.`);
   } finally {
     clearTimeout(timer);
     parent.removeEventListener('abort', cancel);
