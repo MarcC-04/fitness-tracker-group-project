@@ -142,7 +142,7 @@ export default function BudgetScreen() {
           <Text style={styles.kicker}>EAT WELL. SPEND WITH INTENTION.</Text>
           <Text style={styles.title}>Food budget</Text>
           <Text style={styles.body}>A clearer view of what your food really costs.</Text>
-        </View><View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={loggingOut} /></View></View>
+        </View><View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} /></View></View>
         <View style={styles.rouletteEntry}>
           <View style={styles.shrink}><Text style={styles.smallTitle}>A little room for a reward?</Text>
             <Text style={styles.caption}>Try Treat Roulette with your current week&apos;s balance. Get an estimated treat suggestion or choose to save.</Text></View>

@@ -31,7 +31,7 @@ export default function WorkoutProgressScreen() {
 
   return <ScrollView contentContainerStyle={[styles.container, wide && styles.containerWide]}>
     <View style={styles.navigation}>
-      <Button title="Back to Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={loggingOut} />
+      <Button title="Back to Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} />
       <Button title={progress.loading ? 'Refreshing...' : 'Refresh progress'} variant="secondary"
         onPress={progress.reload} disabled={progress.loading || loggingOut} />
     </View>
