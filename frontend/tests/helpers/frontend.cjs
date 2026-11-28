@@ -79,7 +79,7 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], templateRequests: [], budgetRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], templateRequests: [], budgetRequests: [], foodRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
@@ -112,6 +112,10 @@ function fixture(platform = 'web') {
         f.budgetRequests.push(call);
         return f.handleBudgetRequest(url, options);
       }
+      if (url.includes('/api/foods') || url.includes('/api/food-logs')) {
+        f.foodRequests.push(call);
+        return f.handleFoodRequest(url, options);
+      }
       f.requests.push(call);
       return f.handleRequest(url, options);
     },
@@ -122,6 +126,7 @@ function fixture(platform = 'web') {
     user: { id: 'cached-id', email: 'cached@example.com' } });
   f.handleRequest = async () => response(200, { user: f.user });
   f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
+  f.handleFoodRequest = async () => { throw new Error('Configure a mocked food response.'); };
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
   f.handleProgressRequest = async () => response(200, { completed_workouts: [], exercises: [] });
   f.handleTemplateRequest = async () => response(200, { templates: [], offset: 0, limit: 50 });
@@ -171,7 +176,7 @@ function fixture(platform = 'web') {
     const screenRouter = { ...router, replace(value) {
       router.replace(value);
       if (value === '/workouts') { params = {}; scheduleRender(); }
-      else if (value && typeof value === 'object' && ['/workouts', '/budget'].includes(value.pathname)) {
+      else if (value && typeof value === 'object' && ['/workouts', '/budget', '/food-log'].includes(value.pathname)) {
         params = value.params ?? {}; scheduleRender();
       }
     } };
@@ -262,6 +267,11 @@ function fixture(platform = 'web') {
       react: hooks, '../lib/budget': budgetApi, '../lib/dashboard': dashboardApi,
       '../lib/session': f.api, './useWorkouts': workoutHook,
     }, globals);
+    const foodLogApi = load('src/lib/foodLog.ts', { './budget': budgetApi, './session': f.api }, globals);
+    f.foodLogApi = foodLogApi;
+    const foodLogHook = load('src/hooks/useFoodLog.ts', {
+      react: hooks, '../lib/session': f.api, '../lib/foodLog': foodLogApi,
+    }, globals);
     const treatApi = load('src/lib/treatRoulette.ts', { './budget': budgetApi }, globals);
     f.treatApi = treatApi;
     const treatBudget = load('src/hooks/useTreatBudget.ts', {
@@ -282,6 +292,7 @@ function fixture(platform = 'web') {
       '../components/WorkoutTemplates': WorkoutTemplates,
       '../lib/workouts': workoutApi,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
+      '../lib/foodLog': foodLogApi, '../hooks/useFoodLog': foodLogHook,
       '../constants/theme': { colors: {} }, '../lib/session': f.api,
       '../lib/authRequest': authRequest,
       '../hooks/useAuthenticatedSession': authentication,

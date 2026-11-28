@@ -180,7 +180,7 @@ Frontend Profile persistence is still a separate change.
 
 ## Food logging API
 
-All three food-log endpoints require `Authorization: Bearer <access_token>`
+All food-log endpoints require `Authorization: Bearer <access_token>`
 using the token returned by `/api/auth/login`. The existing `requireAuth`
 middleware verifies the token through Supabase Auth. Ownership always comes from
 `req.user.id`; any `user_id` supplied in a body or query is ignored, including
@@ -188,7 +188,7 @@ another user's UUID. These responses use `Cache-Control: no-store`.
 
 ### POST /api/food-logs
 
-Send a JSON object containing `food_id`, `grams` and `eaten_at`.
+Send a JSON object containing `food_id`, `grams` and optionally `eaten_at`.
 `food_id` must be an existing integer `foods.id` from `GET /api/foods`;
 the example ID below is illustrative:
 
@@ -196,32 +196,63 @@ the example ID below is illustrative:
 {
   "food_id": 1,
   "grams": 150,
-  "eaten_at": "2026-01-01T12:00:00Z"
+  "eaten_at": "2026-07-01T12:00:00+01:00"
 }
 ```
 
-The backend supplies the verified Auth UUID as `user_id`. Success remains 201
-with the inserted row as a JSON object, including its `user_id`.
+- `food_id`: positive integer matching an existing food, otherwise 400.
+- `grams`: number greater than 0 and at most 5000.
+- `eaten_at`: ISO 8601 timestamp with `Z` or a `±HH:MM` offset. It is stored
+  as UTC. When omitted, the current server time is used.
 
-### GET /api/food-logs?date=YYYY-MM-DD
+The backend supplies the verified Auth UUID as `user_id`. Success is 201 with
+the inserted row as a JSON object, including its `user_id`.
 
-Returns 200 with an array of only the verified user's entries for that UTC day,
+### Choosing a day
+
+Both GET routes take one of:
+
+- `from` and `to`: ISO 8601 timestamps with an offset, covering `from`
+  (inclusive) to `to` (exclusive), at most 48 hours apart. **Clients should use
+  this**, passing the user's local midnight to the next local midnight, so
+  entries land on the user's day rather than the UTC day.
+- `date=YYYY-MM-DD` (legacy): the UTC day `00:00:00Z` through `23:59:59.999Z`.
+
+When both are given, `from`/`to` wins. A missing range returns 400 with
+`{ "error": "date is required" }`; invalid values also return 400.
+
+### GET /api/food-logs
+
+Returns 200 with an array of only the verified user's entries in the range,
 including joined `foods` details. An empty day returns `[]`.
 
-### GET /api/food-logs/totals?date=YYYY-MM-DD
+### GET /api/food-logs/totals
 
 Returns 200 with `{ "calories": 300, "protein": 30, "carbs": 15, "fat": 7.5 }`
-(example values). Only the verified user's entries contribute. Nutrients remain
+(example values). Only the verified user's entries contribute. Nutrients are
 scaled by grams / 100, summed, and rounded to one decimal. An empty day returns
 zero for all four totals.
 
-Both GET routes require `date`; missing dates return 400 with
-`{ "error": "date is required" }`. The existing inclusive UTC boundaries
-`00:00:00Z` through `23:59:59.999Z` are preserved. Missing, malformed, invalid or
-expired credentials return 401 before database access. Authentication rate limits
-return 429 and service failures return a generic 503. Existing food-log database
-errors retain their 500 JSON `error` envelope. The public food catalogue routes
-at `/api/foods` are unchanged.
+### DELETE /api/food-logs/:logId
+
+Deletes one of the verified user's entries. `logId` may be a positive integer or
+UUID; anything else returns 400. Returns 200 with `{ "id": ... }`, or 404 when
+no entry with that ID belongs to the user (another user's entry is never
+revealed or deleted).
+
+### Errors
+
+Missing, malformed, invalid or expired credentials return 401 before database
+access. Authentication rate limits return 429 and service failures return a
+generic 503. Database failures return 500 with a generic JSON `error` message;
+database diagnostics are not exposed. Malformed JSON bodies return 400.
+
+### Food catalogue
+
+`GET /api/foods` stays public and lists all foods. `POST /api/foods` now
+requires a bearer token and validates its body: `name` (1-200 characters after
+trimming) and per-100g `calories` (0-1000), `protein`, `carbs` and `fat`
+(each 0-100). Other fields are ignored.
 
 ### Database compatibility
 
@@ -254,7 +285,7 @@ existing data. Automated tests use only mocked Supabase calls.
   access token expires. Merely receiving a refresh token does not auto-refresh it.
 - Ryan's food-log endpoints now require the same bearer token and derive all
   ownership from the verified Auth UUID. Clients should omit `user_id` and send
-  the Authorization header on creates, daily reads and totals. Keep the shared
+  the Authorization header on creates, daily reads, totals and deletes. Keep the shared
   database client out of sign-in. See Food logging API above.
 
 Each request gets a new authentication client with persistSession,

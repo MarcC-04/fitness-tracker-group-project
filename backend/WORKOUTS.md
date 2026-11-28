@@ -26,6 +26,7 @@ Base URL: `http://localhost:3000`. Replace path IDs with UUIDs returned by API.
 | PATCH | `/api/workouts/:workoutId/exercises/:exerciseId/sets/:setId` | `{"reps":8,"weight":45}` | 200: updated set |
 | GET | `/api/workouts/:workoutId` | None | 200: session, exercises and sets |
 | PATCH | `/api/workouts/:workoutId/complete` | `{}` | 200: completed session |
+| DELETE | `/api/workouts/:workoutId` | None | 204: empty response |
 
 Start a session, keep the `id`, add an exercise, then use the exercise `id` to log sets. The returned `user_id` is the owner, not the workout ID.
 
@@ -36,6 +37,14 @@ Responses use snake_case. Retrieved sessions contain `workout_exercises`, each w
 The PATCH routes above allow corrections to ongoing and completed workouts owned by the signed-in user. Exercise names follow the existing letters-only, uppercase rules. Set edits accept `reps`, `weight`, or both; omitted values stay unchanged. Other fields are rejected.
 
 Edits keep the existing IDs, exercise/set positions and workout timestamps. Completion waits for earlier queued edits in the current single-server setup. No new SQL is needed because the tables already grant backend UPDATE access. The frontend provides inline editing with Save and Cancel controls.
+
+## Cancelling and deleting workouts
+
+Apply [sql/workout-deletion.sql](sql/workout-deletion.sql) after the existing workout SQL. It grants the backend permission to delete workouts; running the SQL does not delete any data.
+
+Open a workout and choose **Cancel workout** for an ongoing session or **Delete workout** for a completed one, then confirm. **Keep workout** closes the confirmation without changes. Both actions use the DELETE route and permanently remove the session and its exercises/sets together. Cancellation does not mark it completed. Saved templates and other sessions are kept. Deleted completed sessions disappear from progress graphs after refresh.
+
+The backend filters by the verified user and workout ID. Missing and other users' workouts return the same 404. Deletion shares the existing per-workout queue, waiting for earlier saves in the current single-server setup; a failed save does not stop an intentional discard. The database's existing cascading foreign keys keep deletion atomic. The frontend returns to history after success and checks for absence if the response is lost, without automatically repeating deletion.
 
 ## Saved templates
 

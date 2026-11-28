@@ -30,6 +30,10 @@ function server(f, initial = []) {
     }
     const item = rows.get(parts[0]);
     if (!item || item.user_id !== f.user.id) return reply(404, { error: 'Workout not found.' });
+    if (options.method === 'DELETE') {
+      rows.delete(item.id);
+      return { status: 204, json() { throw new Error('204 has no JSON body'); } };
+    }
     if (options.method === 'GET') {
       const { user_id, ...detail } = item;
       return reply(200, detail);
@@ -728,5 +732,161 @@ test('A late correction cannot restore the old account or its editor', async () 
   assert.equal(hasButton(screen, 'Save set changes'), false);
   assert.equal(JSON.parse(f.raw).access_token, 'replacement-token');
   assert.deepEqual(screen.routes, []);
+  screen.blur();
+});
+
+for (const platform of ['web', 'ios']) {
+  for (const completed of [false, true]) {
+    test(`${platform}: ${completed ? 'deleting' : 'cancelling'} a workout requires confirmation and returns to history`, async () => {
+      const { f, screen, store, workoutId } = await workoutFixture({
+        completed_at: completed ? '2026-11-20T11:00:00Z' : null,
+        workout_exercises: [exercise(10, 1, [set()])],
+      }, platform);
+      const action = completed ? 'Delete workout' : 'Cancel workout';
+      const confirm = completed ? 'Confirm delete workout' : 'Confirm cancel workout';
+      screen.button(action).onPress();
+      assert.match(screen.text(), /cannot be undone.*Saved templates are kept/);
+      assert.equal(writes(f).length, 0);
+      screen.button('Keep workout').onPress();
+      assert.equal(hasButton(screen, confirm), false);
+      assert.equal(store.rows.has(workoutId), true);
+      screen.button(action).onPress();
+      await screen.button(confirm).onPress(); await flush();
+      assert.equal(store.rows.has(workoutId), false);
+      assert.equal(writes(f).length, 1);
+      assert.equal(writes(f)[0].method, 'DELETE');
+      assert.equal(writes(f)[0].body, undefined);
+      assert.equal(writes(f)[0].headers.Authorization, 'Bearer synthetic-token');
+      assert.deepEqual(screen.params(), {});
+      assert.match(screen.text(), /No workouts yet/);
+      screen.blur();
+    });
+  }
+}
+
+test('An active editor or pending save disables workout removal', async () => {
+  const { f, screen, store } = await workoutFixture({ workout_exercises: [exercise(10, 1, [set()])] });
+  screen.button('Edit set 1 (1. BENCHPRESS)').onPress();
+  assert.equal(screen.button('Cancel workout').disabled, true);
+  screen.button('Cancel edit').onPress();
+  const gate = deferred();
+  f.handleWorkoutRequest = (url, options) => options.method === 'POST' ? gate.promise : store.handler(url, options);
+  screen.field('Reps (1. BENCHPRESS)').onChangeText('8');
+  const saving = screen.button('Save set (1. BENCHPRESS)').onPress(); await flush();
+  assert.equal(screen.button('Cancel workout').disabled, true);
+  gate.resolve(response(400, { error: 'Example rejection' })); await saving;
+  assert.equal(writes(f).filter(call => call.method === 'DELETE').length, 0);
+  screen.blur();
+});
+
+test('Repeated removal confirmation sends only one DELETE', async () => {
+  const { f, screen, store } = await workoutFixture();
+  const gate = deferred();
+  f.handleWorkoutRequest = (url, options) => options.method === 'DELETE' ? gate.promise : store.handler(url, options);
+  screen.button('Cancel workout').onPress();
+  const confirm = screen.button('Confirm cancel workout');
+  const first = confirm.onPress(), second = confirm.onPress(); await flush();
+  assert.equal(screen.button('Confirm cancel workout').disabled, true);
+  assert.equal(writes(f).length, 1);
+  const call = writes(f)[0]; gate.resolve(await store.handler(call.url, call));
+  await Promise.all([first, second]); await flush();
+  assert.match(screen.text(), /No workouts yet/);
+  screen.blur();
+});
+
+for (const removed of [true, false]) {
+  test(`A lost DELETE response checks the workout without repeating deletion (removed: ${removed})`, async () => {
+    const { f, screen, store, workoutId } = await workoutFixture();
+    f.handleWorkoutRequest = async (url, options) => {
+      if (options.method !== 'DELETE') return store.handler(url, options);
+      if (removed) store.rows.delete(workoutId);
+      throw new Error('Response lost');
+    };
+    screen.button('Cancel workout').onPress();
+    await screen.button('Confirm cancel workout').onPress(); await flush();
+    assert.equal(writes(f).length, 1);
+    assert.equal(store.rows.has(workoutId), !removed);
+    if (removed) assert.deepEqual(screen.params(), {});
+    else {
+      assert.deepEqual(screen.routes, []);
+      assert.equal(hasButton(screen, 'Confirm cancel workout'), true);
+      assert.match(screen.text(), /Unable to reach the workout service/);
+      assert.equal(screen.button('Keep workout').disabled, false);
+    }
+    screen.blur();
+  });
+}
+
+test('Uncertain deletion blocks further writes until Reload confirms the workout is gone', async () => {
+  const { f, screen, store, workoutId } = await workoutFixture();
+  f.handleWorkoutRequest = async (url, options) => {
+    if (options.method === 'DELETE') store.rows.delete(workoutId);
+    throw new Error('Offline');
+  };
+  screen.button('Cancel workout').onPress();
+  await screen.button('Confirm cancel workout').onPress(); await flush();
+  assert.match(screen.text(), /result could not be confirmed/);
+  assert.equal(screen.button('Confirm cancel workout').disabled, true);
+  f.handleWorkoutRequest = store.handler;
+  screen.button('Reload workout').onPress(); await flush();
+  assert.deepEqual(screen.params(), {});
+  assert.equal(writes(f).length, 1);
+  screen.blur();
+});
+
+for (const status of [400, 401, 429, 500]) {
+  test(`A rejected workout deletion (${status}) keeps the workout`, async () => {
+    const { f, screen, store, workoutId } = await workoutFixture();
+    f.handleWorkoutRequest = (url, options) => options.method === 'DELETE'
+      ? response(status, { error: 'Unable to delete workout.' }) : store.handler(url, options);
+    screen.button('Cancel workout').onPress();
+    await screen.button('Confirm cancel workout').onPress(); await flush();
+    assert.equal(store.rows.has(workoutId), true);
+    assert.equal(writes(f).length, 1);
+    assert.deepEqual(screen.routes, []);
+    assert.equal(screen.button('Keep workout').disabled, false);
+    screen.blur();
+  });
+}
+
+test('Deletion in another tab is reconciled as absence', async () => {
+  const { screen, store, workoutId } = await workoutFixture();
+  screen.button('Cancel workout').onPress();
+  store.rows.delete(workoutId);
+  await screen.button('Confirm cancel workout').onPress(); await flush();
+  assert.deepEqual(screen.params(), {});
+  assert.match(screen.text(), /No workouts yet/);
+  screen.blur();
+});
+
+test('A deletion completed while away is reconciled on refocus', async () => {
+  const { f, screen, store } = await workoutFixture();
+  const gate = deferred();
+  f.handleWorkoutRequest = (url, options) => options.method === 'DELETE' ? gate.promise : store.handler(url, options);
+  screen.button('Cancel workout').onPress();
+  const removing = screen.button('Confirm cancel workout').onPress(); await flush();
+  screen.blur(); await flush();
+  const call = writes(f)[0]; gate.resolve(await store.handler(call.url, call));
+  await removing; await flush();
+  assert.deepEqual(screen.routes, []);
+  screen.focus(); await flush();
+  assert.deepEqual(screen.params(), {});
+  assert.equal(writes(f).length, 1);
+  screen.blur();
+});
+
+test('A late deletion cannot navigate over another account', async () => {
+  const { f, screen, store } = await workoutFixture();
+  const gate = deferred();
+  f.handleWorkoutRequest = (url, options) => options.method === 'DELETE' ? gate.promise : store.handler(url, options);
+  screen.button('Cancel workout').onPress();
+  const removing = screen.button('Confirm cancel workout').onPress(); await flush();
+  f.user = { id: 'replacement-user', email: 'replacement@example.com' };
+  await f.api.saveSession({ ...f.saved(), access_token: 'replacement-token', user: f.user });
+  screen.appState('active'); await flush();
+  gate.resolve({ status: 204 }); await removing; await flush();
+  assert.deepEqual(screen.routes, []);
+  assert.equal(hasButton(screen, 'Confirm cancel workout'), false);
+  assert.equal(JSON.parse(f.raw).access_token, 'replacement-token');
   screen.blur();
 });
