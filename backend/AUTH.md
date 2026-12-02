@@ -281,6 +281,17 @@ minutes per query and the server sends at most 8 searches a minute in total.
 Beyond that it returns 429 with `Retry-After`; cached queries still work.
 Upstream failures return 502 and timeouts (5 seconds) 504.
 
+### GET /api/foods/barcode/:barcode
+
+Requires a bearer token, because a lookup can add to the shared `foods` table.
+`barcode` must be 8, 12, 13 or 14 digits, otherwise 400. A barcode already in
+`foods` returns 200 with that row. Otherwise the product is fetched from Open
+Food Facts, saved once (the `barcode` column is unique, from
+`backend/sql/food-barcode.sql`) and returned with 201. Products without
+calories, protein, carbs and fat per 100g are rejected with 502 rather than
+saved with guessed values. Unknown products return 404, and an Open Food Facts
+timeout (5 seconds) returns 504. Responses use `Cache-Control: no-store`.
+
 ### Database compatibility
 
 The database client remains backend-only and uses `SUPABASE_SECRET_KEY`; it is

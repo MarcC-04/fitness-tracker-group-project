@@ -146,7 +146,7 @@ describe("GET /api/foods/barcode/:barcode", () => {
         const food = { id: 1, ...mappedFood };
         query.maybeSingle.mockResolvedValue({ data: food, error: null });
 
-        const response = await request(app).get(`/api/foods/barcode/${barcode}`);
+        const response = await request(app).get(`/api/foods/barcode/${barcode}`).set("Authorization", "Bearer token-a");
 
         expect(response.status).toBe(200);
         expect(response.body).toEqual(food);
@@ -163,7 +163,7 @@ describe("GET /api/foods/barcode/:barcode", () => {
         });
         query.single.mockResolvedValue({ data: { id: 2, ...mappedFood }, error: null });
 
-        const response = await request(app).get(`/api/foods/barcode/${barcode}`);
+        const response = await request(app).get(`/api/foods/barcode/${barcode}`).set("Authorization", "Bearer token-a");
 
         expect(response.status).toBe(201);
         expect(response.body).toEqual({ id: 2, ...mappedFood });
@@ -178,7 +178,7 @@ describe("GET /api/foods/barcode/:barcode", () => {
             json: async () => ({ status: 0 }),
         });
 
-        const response = await request(app).get("/api/foods/barcode/0000000000000");
+        const response = await request(app).get("/api/foods/barcode/0000000000000").set("Authorization", "Bearer token-a");
 
         expect(response.status).toBe(404);
         expect(response.body).toEqual({ error: "Food not found" });
@@ -189,7 +189,7 @@ describe("GET /api/foods/barcode/:barcode", () => {
         query.maybeSingle.mockResolvedValue({ data: null, error: null });
         fetch.mockResolvedValue({ ok: false, status: 503 });
 
-        const response = await request(app).get(`/api/foods/barcode/${barcode}`);
+        const response = await request(app).get(`/api/foods/barcode/${barcode}`).set("Authorization", "Bearer token-a");
 
         expect(response.status).toBe(502);
         expect(query.insert).not.toHaveBeenCalled();
@@ -202,7 +202,7 @@ describe("GET /api/foods/barcode/:barcode", () => {
     }
 
     function lookup(value = barcode) {
-        return request(app).get("/api/foods/barcode/" + encodeURIComponent(value));
+        return request(app).get("/api/foods/barcode/" + encodeURIComponent(value)).set("Authorization", "Bearer token-a");
     }
 
     it.each(["96385074", "036000291452", barcode, "03017620422003"])(
@@ -235,10 +235,30 @@ describe("GET /api/foods/barcode/:barcode", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 
+    it.each([undefined, "Bearer bad", "Basic fixture"])("requires authentication %# before any lookup", async (auth) => {
+        const pending = request(app).get(`/api/foods/barcode/${barcode}`);
+        if (auth) pending.set("Authorization", auth);
+        const response = await pending;
+
+        expect(response.status).toBe(401);
+        expect(response.headers["www-authenticate"]).toBe("Bearer");
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(supabase.from).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("marks successful lookups as private", async () => {
+        query.maybeSingle.mockResolvedValue({ data: { id: 2, ...mappedFood }, error: null });
+        const response = await lookup();
+
+        expect(response.status).toBe(200);
+        expect(response.headers["cache-control"]).toBe("no-store");
+    });
+
     it.each(["/api/foods/barcode", "/api/foods/barcode/", "/api/foods/barcode/%ZZ"])(
         "returns JSON 400 for missing or undecodable barcode at %s",
         async (path) => {
-            const response = await request(app).get(path);
+            const response = await request(app).get(path).set("Authorization", "Bearer token-a");
 
             expect(response.status).toBe(400);
             expect(response.headers["content-type"]).toContain("application/json");

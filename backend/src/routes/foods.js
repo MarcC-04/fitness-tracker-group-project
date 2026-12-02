@@ -170,7 +170,11 @@ router.get("/search", (req, res, next) => {
     });
 });
 
-router.get(["/barcode", "/barcode/:barcode"], async (req, res) => {
+// Requires auth: a lookup can write to the shared foods table.
+router.get(["/barcode", "/barcode/:barcode"], (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+}, requireAuth, async (req, res) => {
     const { barcode } = req.params;
     if (typeof barcode !== "string" || !BARCODE.test(barcode)) return invalidBarcode(res);
 
