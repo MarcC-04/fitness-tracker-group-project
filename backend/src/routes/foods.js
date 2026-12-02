@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { supabase } from "../supabase.js";
 import { requireAuth } from "../auth.js";
+import { normaliseQuery, searchFoods, SearchError, MIN_QUERY, MAX_QUERY } from "../foodSearch.js";
 
 const router = Router();
 const BARCODE = /^(?:[0-9]{8}|[0-9]{12,14})$/;
@@ -124,6 +125,49 @@ router.post("/", (req, res, next) => {
     } catch {
         return res.status(500).json({ error: "Could not save food. Please try again later." });
     }
+});
+
+// Name search on Open Food Facts. Results are choices only; picking one goes
+// through the barcode route below, which saves it. See src/foodSearch.js.
+router.get("/search", (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+}, requireAuth, async (req, res) => {
+    const query = normaliseQuery(req.query.q);
+    if (!query) {
+        return res.status(400).json({ error: `q must contain ${MIN_QUERY}-${MAX_QUERY} letters or numbers.` });
+    }
+
+    let results;
+    try {
+        results = await searchFoods(query);
+    } catch (error) {
+        if (!(error instanceof SearchError)) {
+            return res.status(502).json({ error: "Online food search is unavailable. Please try again later." });
+        }
+        if (error.retryAfter) res.set("Retry-After", String(error.retryAfter));
+        return res.status(error.status).json({ error: error.message });
+    }
+
+    // Point out products that are already saved, so the client can use them
+    // without another Open Food Facts request. This is only a shortcut.
+    const saved = new Map();
+    if (results.length) {
+        try {
+            const { data, error } = await supabase.from("foods").select("id, barcode")
+                .in("barcode", results.map((result) => result.barcode));
+            if (!error && Array.isArray(data)) {
+                for (const row of data) saved.set(row.barcode, row.id);
+            }
+        } catch {
+            // The search results are still useful without the shortcut.
+        }
+    }
+
+    res.status(200).json({
+        query,
+        results: results.map((result) => ({ ...result, food_id: saved.get(result.barcode) ?? null })),
+    });
 });
 
 router.get(["/barcode", "/barcode/:barcode"], async (req, res) => {

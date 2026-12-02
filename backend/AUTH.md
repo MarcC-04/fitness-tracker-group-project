@@ -254,6 +254,33 @@ requires a bearer token and validates its body: `name` (1-200 characters after
 trimming) and per-100g `calories` (0-1000), `protein`, `carbs` and `fat`
 (each 0-100). Other fields are ignored.
 
+### GET /api/foods/search?q=oats
+
+Searches Open Food Facts by product name. Requires a bearer token. `q` is
+lower-cased and reduced to letters, digits, spaces and in-word `-`/`'` (so search
+syntax can't be injected), and must then be 2-100 characters, otherwise 400.
+
+Returns 200 with up to 20 products whose nutrition table is complete:
+
+```json
+{
+  "query": "rolled oats",
+  "results": [
+    { "barcode": "9310645356686", "name": "Rolled Oats", "brand": "Coles",
+      "quantity": "1800 g", "food_id": null }
+  ]
+}
+```
+
+Results are choices only: nothing is saved. `food_id` is set when that barcode
+is already in `foods`, so the client can use it directly. Otherwise, fetch and
+save the product with `GET /api/foods/barcode/:barcode`.
+
+Open Food Facts asks for low search traffic, so results are cached for 10
+minutes per query and the server sends at most 8 searches a minute in total.
+Beyond that it returns 429 with `Retry-After`; cached queries still work.
+Upstream failures return 502 and timeouts (5 seconds) 504.
+
 ### Database compatibility
 
 The database client remains backend-only and uses `SUPABASE_SECRET_KEY`; it is
