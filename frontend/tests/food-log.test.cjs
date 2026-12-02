@@ -10,10 +10,28 @@ const noon = d => { const [y, m, n] = d.split('-').map(Number); return new Date(
 
 // A small in-memory backend with the same day-range semantics as the real API.
 function server(f, { foods = [oats, yoghurt], logs = [] } = {}) {
-  const store = { foods: clone(foods), logs: logs.map(clone), nextFood: 100, nextLog: 500 };
+  const store = { foods: clone(foods), logs: logs.map(clone), nextFood: 100, nextLog: 500,
+    online: [], products: {}, searches: [], imports: [], searchResponse: null, importResponse: null };
   f.handleFoodRequest = async (url, options) => {
     const parsed = new URL(url), parts = parsed.pathname.split('/').filter(Boolean);
     const body = options.body ? JSON.parse(options.body) : null;
+    if (parts[1] === 'foods' && parts[2] === 'search') {
+      store.searches.push(parsed.searchParams.get('q'));
+      if (store.searchResponse) return store.searchResponse(parsed.searchParams.get('q'));
+      const results = store.online.map(item => ({ ...item, food_id: store.foods.find(row => row.barcode === item.barcode)?.id ?? null }));
+      return response(200, { query: parsed.searchParams.get('q'), results: clone(results) });
+    }
+    if (parts[1] === 'foods' && parts[2] === 'barcode') {
+      store.imports.push(parts[3]);
+      if (store.importResponse) return store.importResponse(parts[3]);
+      const existing = store.foods.find(row => row.barcode === parts[3]);
+      if (existing) return response(200, clone(existing));
+      const product = store.products[parts[3]];
+      if (!product) return response(404, { error: 'Food not found' });
+      const saved = { id: store.nextFood++, ...product, barcode: parts[3] };
+      store.foods.push(saved);
+      return response(201, clone(saved));
+    }
     if (parts[1] === 'foods') {
       if (options.method === 'POST') {
         const saved = { id: store.nextFood++, ...body };
@@ -300,4 +318,142 @@ test('Dashboard links to the food log', async () => {
   screen.button('Food Log').onPress();
   assert.ok(screen.routes.includes('/food-log'));
   screen.blur();
+});
+
+// Open Food Facts name search
+const coles = { barcode: '9310645356686', name: 'Rolled Oats', brand: 'Coles', quantity: '1800 g' };
+const quaker = { barcode: '4901198103794', name: 'Quaker Oats', brand: null, quantity: null };
+const colesProduct = { name: 'Rolled Oats', calories: 380, protein: 13.1, carbs: 66.8, fat: 8.9 };
+async function online(options = {}) {
+  const context = await setup(options);
+  context.store.online = [coles, quaker];
+  context.store.products[coles.barcode] = colesProduct;
+  return context;
+}
+async function searchFor(screen, value) {
+  screen.field('Search foods').onChangeText(value); await settle();
+  screen.button('Search Open Food Facts').onPress(); await settle();
+}
+
+test('Online search waits for a usable query and sends it to the backend search route', async () => {
+  const { f, screen, store } = await online();
+  assert.equal(screen.button('Search Open Food Facts').disabled, true);
+  screen.field('Search foods').onChangeText('a!'); await settle();
+  assert.equal(screen.button('Search Open Food Facts').disabled, true);
+  await searchFor(screen, '  muesli bars ');
+  assert.deepEqual(clone(store.searches), ['muesli bars']);
+  const call = f.foodRequests.find(request => request.url.includes('/api/foods/search'));
+  assert.equal(call.headers.Authorization, 'Bearer synthetic-token');
+  assert.equal(writes(f).length, 0);
+  screen.blur();
+});
+
+test('Shows online results with brand, size and a Saved tag for known products', async () => {
+  const { screen } = await online({ foods: [oats, yoghurt, { id: 9, name: 'Quaker Oats', calories: 370, protein: 13, carbs: 60, fat: 7, barcode: quaker.barcode }] });
+  await searchFor(screen, 'oats');
+  const text = read(screen);
+  assert.match(text, /Open Food Facts results for “oats”/);
+  assert.match(text, /Rolled Oats Coles · 1800 g/);
+  assert.match(text, /Quaker Oats Saved/);
+  assert.ok(screen.button('Use Rolled Oats, Coles · 1800 g'));
+  assert.ok(screen.button('Use Quaker Oats'));
+  screen.blur();
+});
+
+test('Choosing a new online product imports it by barcode, selects it and logs it', async () => {
+  const { f, screen, store } = await online();
+  await searchFor(screen, 'oats');
+  screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
+  assert.deepEqual(clone(store.imports), [coles.barcode]);
+  assert.equal(screen.field('Search foods').value, 'Rolled Oats');
+  screen.field('Amount (g)').onChangeText('40'); await settle();
+  assert.match(read(screen), /40 g of Rolled Oats ≈ 152 kcal/);
+  screen.button('Log food').onPress(); await settle();
+  const [post] = writes(f);
+  assert.equal(JSON.parse(post.body).food_id, 100);
+  assert.match(read(screen), /Food logged/);
+  // The form and the online results reset after logging.
+  assert.doesNotMatch(read(screen), /Open Food Facts results/);
+  screen.blur();
+});
+
+test('Choosing an already-saved online product skips the import', async () => {
+  const saved = { id: 9, name: 'Quaker Oats', calories: 370, protein: 13, carbs: 60, fat: 7, barcode: quaker.barcode };
+  const { screen, store } = await online({ foods: [oats, saved] });
+  await searchFor(screen, 'oats');
+  screen.button('Use Quaker Oats').onPress(); await settle();
+  assert.equal(store.imports.length, 0);
+  assert.equal(screen.field('Search foods').value, 'Quaker Oats');
+  screen.blur();
+});
+
+test('Grams typed while a product is importing are kept', async () => {
+  const { screen, store } = await online();
+  const gate = deferred();
+  store.importResponse = () => gate.promise;
+  await searchFor(screen, 'oats');
+  screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
+  assert.match(read(screen), /Adding\.\.\./);
+  assert.equal(screen.button('Use Quaker Oats').disabled, true);
+  screen.field('Amount (g)').onChangeText('55'); await settle();
+  gate.resolve(response(201, { id: 100, ...colesProduct, barcode: coles.barcode })); await settle();
+  assert.equal(screen.field('Search foods').value, 'Rolled Oats');
+  assert.equal(screen.field('Amount (g)').value, '55');
+  screen.blur();
+});
+
+test('Shows search and import failures without selecting anything', async () => {
+  const { f, screen, store } = await online();
+  store.searchResponse = () => response(429, { error: 'Online food search is busy. Please try again in a minute.' });
+  await searchFor(screen, 'oats');
+  assert.match(read(screen), /Online food search is busy/);
+
+  store.searchResponse = null;
+  store.importResponse = () => response(502, { error: 'Food database returned invalid or incomplete product data' });
+  screen.button('Search Open Food Facts').onPress(); await settle();
+  screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
+  assert.match(read(screen), /invalid or incomplete product data/);
+  assert.equal(screen.field('Search foods').value, 'oats');
+  assert.equal(writes(f).length, 0);
+  // Another product can still be tried.
+  assert.equal(screen.button('Use Quaker Oats').disabled, false);
+  screen.blur();
+});
+
+test('Shows when an online search finds nothing', async () => {
+  const { screen, store } = await online();
+  store.online = [];
+  await searchFor(screen, 'zzzz');
+  assert.match(read(screen), /No products with full nutrition found for “zzzz”/);
+  screen.blur();
+});
+
+test('Disables searching while a search runs and ignores a search the user has moved on from', async () => {
+  const { f, screen, store } = await online();
+  const slow = deferred();
+  store.searchResponse = () => slow.promise;
+  await searchFor(screen, 'oats');
+  assert.ok(screen.button('Searching Open Food Facts...').disabled);
+  // The user picks a saved food and logs it before the search returns.
+  screen.field('Search foods').onChangeText('greek'); await settle();
+  screen.button('Choose Greek yoghurt').onPress();
+  screen.field('Amount (g)').onChangeText('100'); await settle();
+  screen.button('Log food').onPress(); await settle();
+  assert.equal(writes(f).length, 1);
+  slow.resolve(response(200, { query: 'oats', results: [{ ...coles, food_id: null }] })); await settle();
+  assert.doesNotMatch(read(screen), /Coles|Open Food Facts results/);
+  screen.blur();
+});
+
+test('Rejects malformed search responses', () => {
+  const { onlineResults, onlineSearchReady, resultDetails } = api();
+  assert.equal(onlineResults({ results: [{ ...coles, food_id: null }] })[0].name, 'Rolled Oats');
+  for (const bad of [{}, { results: {} }, { results: [{ ...coles, barcode: '12' }] }, { results: [{ ...coles, food_id: '1' }] },
+    { results: [{ ...coles, brand: '' }] }, { results: [{ ...coles, name: ' ' }] }]) {
+    assert.throws(() => onlineResults(bad), undefined, JSON.stringify(bad));
+  }
+  assert.equal(onlineSearchReady('a'), false); assert.equal(onlineSearchReady('a!'), false);
+  assert.equal(onlineSearchReady('7up'), true); assert.equal(onlineSearchReady('x'.repeat(101)), false);
+  assert.equal(resultDetails({ ...coles, food_id: null }), 'Coles · 1800 g');
+  assert.equal(resultDetails({ ...quaker, food_id: null }), '');
 });
