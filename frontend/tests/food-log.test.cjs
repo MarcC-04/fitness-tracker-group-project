@@ -330,18 +330,27 @@ async function online(options = {}) {
   context.store.products[coles.barcode] = colesProduct;
   return context;
 }
-async function searchFor(screen, value) {
+async function searchFor(f, screen, value) {
   screen.field('Search foods').onChangeText(value); await settle();
-  screen.button('Search Open Food Facts').onPress(); await settle();
+  await f.advance(600); await settle();
 }
 
-test('Online search waits for a usable query and sends it to the backend search route', async () => {
+test('Unified search filters saved foods immediately and debounces external queries for 600 ms', async () => {
   const { f, screen, store } = await online();
-  assert.equal(screen.button('Search Open Food Facts').disabled, true);
-  screen.field('Search foods').onChangeText('a!'); await settle();
-  assert.equal(screen.button('Search Open Food Facts').disabled, true);
-  await searchFor(screen, '  muesli bars ');
-  assert.deepEqual(clone(store.searches), ['muesli bars']);
+  assert.ok(!screen.buttons().some(button => button.title === 'Search Open Food Facts'));
+  screen.field('Search foods').onChangeText('oa'); await settle();
+  assert.ok(screen.button('Choose Rolled oats'));
+  assert.doesNotMatch(read(screen), /Greek yoghurt/);
+  await f.advance(1000);
+  assert.equal(store.searches.length, 0, 'Two characters must not search externally');
+  screen.field('Search foods').onChangeText('oat'); await settle();
+  await f.advance(599);
+  assert.equal(store.searches.length, 0);
+  screen.field('Search foods').onChangeText('  oats '); await settle();
+  await f.advance(599);
+  assert.equal(store.searches.length, 0, 'Typing restarts the delay');
+  await f.advance(1); await settle();
+  assert.deepEqual(clone(store.searches), ['oats']);
   const call = f.foodRequests.find(request => request.url.includes('/api/foods/search'));
   assert.equal(call.headers.Authorization, 'Bearer synthetic-token');
   assert.equal(writes(f).length, 0);
@@ -349,12 +358,13 @@ test('Online search waits for a usable query and sends it to the backend search 
 });
 
 test('Shows online results with brand, size and a Saved tag for known products', async () => {
-  const { screen } = await online({ foods: [oats, yoghurt, { id: 9, name: 'Quaker Oats', calories: 370, protein: 13, carbs: 60, fat: 7, barcode: quaker.barcode }] });
-  await searchFor(screen, 'oats');
+  const { f, screen } = await online({ foods: [oats, yoghurt, { id: 9, name: 'Quaker Oats', calories: 370, protein: 13, carbs: 60, fat: 7, barcode: quaker.barcode }] });
+  await searchFor(f, screen, 'oats');
   const text = read(screen);
   assert.match(text, /Open Food Facts results for “oats”/);
   assert.match(text, /Rolled Oats Coles · 1800 g/);
   assert.match(text, /Quaker Oats Saved/);
+  assert.ok(text.indexOf('Saved foods') < text.indexOf('Open Food Facts results'));
   assert.ok(screen.button('Use Rolled Oats, Coles · 1800 g'));
   assert.ok(screen.button('Use Quaker Oats'));
   screen.blur();
@@ -362,7 +372,7 @@ test('Shows online results with brand, size and a Saved tag for known products',
 
 test('Choosing a new online product imports it by barcode, selects it and logs it', async () => {
   const { f, screen, store } = await online();
-  await searchFor(screen, 'oats');
+  await searchFor(f, screen, 'oats');
   screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
   assert.deepEqual(clone(store.imports), [coles.barcode]);
   assert.equal(screen.field('Search foods').value, 'Rolled Oats');
@@ -379,8 +389,8 @@ test('Choosing a new online product imports it by barcode, selects it and logs i
 
 test('Choosing an already-saved online product skips the import', async () => {
   const saved = { id: 9, name: 'Quaker Oats', calories: 370, protein: 13, carbs: 60, fat: 7, barcode: quaker.barcode };
-  const { screen, store } = await online({ foods: [oats, saved] });
-  await searchFor(screen, 'oats');
+  const { f, screen, store } = await online({ foods: [oats, saved] });
+  await searchFor(f, screen, 'oats');
   screen.button('Use Quaker Oats').onPress(); await settle();
   assert.equal(store.imports.length, 0);
   assert.equal(screen.field('Search foods').value, 'Quaker Oats');
@@ -388,10 +398,10 @@ test('Choosing an already-saved online product skips the import', async () => {
 });
 
 test('Grams typed while a product is importing are kept', async () => {
-  const { screen, store } = await online();
+  const { f, screen, store } = await online();
   const gate = deferred();
   store.importResponse = () => gate.promise;
-  await searchFor(screen, 'oats');
+  await searchFor(f, screen, 'oats');
   screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
   assert.match(read(screen), /Adding\.\.\./);
   assert.equal(screen.button('Use Quaker Oats').disabled, true);
@@ -405,12 +415,14 @@ test('Grams typed while a product is importing are kept', async () => {
 test('Shows search and import failures without selecting anything', async () => {
   const { f, screen, store } = await online();
   store.searchResponse = () => response(429, { error: 'Online food search is busy. Please try again in a minute.' });
-  await searchFor(screen, 'oats');
+  await searchFor(f, screen, 'oats');
   assert.match(read(screen), /Online food search is busy/);
 
   store.searchResponse = null;
   store.importResponse = () => response(502, { error: 'Food database returned invalid or incomplete product data' });
-  screen.button('Search Open Food Facts').onPress(); await settle();
+  const retry = screen.button('Retry search');
+  retry.onPress(); retry.onPress(); await settle();
+  assert.equal(store.searches.length, 2, 'Repeated retry presses share one request');
   screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
   assert.match(read(screen), /invalid or incomplete product data/);
   assert.equal(screen.field('Search foods').value, 'oats');
@@ -421,19 +433,20 @@ test('Shows search and import failures without selecting anything', async () => 
 });
 
 test('Shows when an online search finds nothing', async () => {
-  const { screen, store } = await online();
+  const { f, screen, store } = await online();
   store.online = [];
-  await searchFor(screen, 'zzzz');
+  await searchFor(f, screen, 'zzzz');
   assert.match(read(screen), /No products with full nutrition found for “zzzz”/);
   screen.blur();
 });
 
-test('Disables searching while a search runs and ignores a search the user has moved on from', async () => {
+test('Shows a loading indicator and ignores a search after a saved food is logged', async () => {
   const { f, screen, store } = await online();
   const slow = deferred();
   store.searchResponse = () => slow.promise;
-  await searchFor(screen, 'oats');
-  assert.ok(screen.button('Searching Open Food Facts...').disabled);
+  await searchFor(f, screen, 'oats');
+  assert.match(read(screen), /Searching Open Food Facts/);
+  assert.ok(screen.nodes().some(node => node.type === 'spinner' && node.props.accessibilityLabel === 'Searching Open Food Facts'));
   // The user picks a saved food and logs it before the search returns.
   screen.field('Search foods').onChangeText('greek'); await settle();
   screen.button('Choose Greek yoghurt').onPress();
@@ -452,8 +465,91 @@ test('Rejects malformed search responses', () => {
     { results: [{ ...coles, brand: '' }] }, { results: [{ ...coles, name: ' ' }] }]) {
     assert.throws(() => onlineResults(bad), undefined, JSON.stringify(bad));
   }
+  assert.equal(onlineSearchReady('oa'), false);
   assert.equal(onlineSearchReady('a'), false); assert.equal(onlineSearchReady('a!'), false);
   assert.equal(onlineSearchReady('7up'), true); assert.equal(onlineSearchReady('x'.repeat(101)), false);
   assert.equal(resultDetails({ ...coles, food_id: null }), 'Coles · 1800 g');
   assert.equal(resultDetails({ ...quaker, food_id: null }), '');
+});
+
+
+test('Repeated queries reuse results despite casing, whitespace and portion edits', async () => {
+  const { f, screen, store } = await online();
+  await searchFor(f, screen, 'oats');
+  screen.field('Amount (g)').onChangeText('40'); await settle();
+  await searchFor(f, screen, '  OATS  ');
+  assert.deepEqual(clone(store.searches), ['oats']);
+  screen.field('Search foods').onChangeText(''); await settle();
+  assert.doesNotMatch(read(screen), /Rolled Oats|Open Food Facts results/);
+  await f.advance(1000);
+  assert.equal(store.searches.length, 1);
+  await searchFor(f, screen, 'oats');
+  assert.ok(screen.button('Use Rolled Oats, Coles · 1800 g'));
+  assert.equal(store.searches.length, 1, 'Clearing the input resets results without losing the cache');
+  screen.blur();
+});
+
+test('Typing a different query cancels the old request and never shows its late results', async () => {
+  const { f, screen, store } = await online(), slow = deferred();
+  store.searchResponse = () => slow.promise;
+  await searchFor(f, screen, 'oats');
+  const request = f.foodRequests.find(call => call.url.includes('/api/foods/search'));
+  screen.field('Search foods').onChangeText('milk'); await settle();
+  assert.equal(request.signal.aborted, true);
+  slow.resolve(response(200, { results: [{ ...coles, food_id: null }] })); await settle();
+  assert.doesNotMatch(read(screen), /Coles|Open Food Facts results/);
+  store.searchResponse = null;
+  store.online = [{ barcode: '12345678', name: 'Whole milk', brand: null, quantity: null }];
+  await f.advance(600); await settle();
+  assert.deepEqual(clone(store.searches), ['oats', 'milk']);
+  assert.ok(screen.button('Use Whole milk'));
+  assert.doesNotMatch(read(screen), /Coles/);
+  screen.blur();
+});
+
+test('Clearing the query cancels both a queued search and an in-flight search', async () => {
+  const { f, screen, store } = await online(), slow = deferred();
+  screen.field('Search foods').onChangeText('oats'); await settle();
+  await f.advance(300);
+  screen.field('Search foods').onChangeText(''); await settle();
+  await f.advance(600);
+  assert.equal(store.searches.length, 0);
+  store.searchResponse = () => slow.promise;
+  await searchFor(f, screen, 'oats');
+  const request = f.foodRequests.find(call => call.url.includes('/api/foods/search'));
+  screen.field('Search foods').onChangeText(''); await settle();
+  assert.equal(request.signal.aborted, true);
+  slow.resolve(response(200, { results: [{ ...coles, food_id: null }] })); await settle();
+  assert.doesNotMatch(read(screen), /Coles|Searching Open Food Facts|Open Food Facts results/);
+  assert.equal(store.searches.length, 1);
+  screen.blur();
+});
+
+for (const leave of ['manual food creation', 'screen blur', 'logout']) {
+  test(`A queued external search stops on ${leave}`, async () => {
+    const { f, screen, store } = await online();
+    screen.field('Search foods').onChangeText('oats'); await settle();
+    if (leave === 'manual food creation') screen.option('New food').onPress();
+    else if (leave === 'screen blur') screen.blur();
+    else {
+      f.handleRequest = async () => response(204);
+      await screen.button('Log out').onPress();
+    }
+    await settle(); await f.advance(600);
+    assert.equal(store.searches.length, 0);
+    screen.blur();
+    assert.equal(f.timers.size, 0);
+  });
+}
+
+test('Clearing the search while importing does not select a product from the old query', async () => {
+  const { f, screen, store } = await online(), gate = deferred();
+  store.importResponse = () => gate.promise;
+  await searchFor(f, screen, 'oats');
+  screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
+  screen.field('Search foods').onChangeText(''); await settle();
+  gate.resolve(response(201, { id: 100, ...colesProduct, barcode: coles.barcode })); await settle();
+  assert.equal(screen.field('Search foods').value, '');
+  assert.doesNotMatch(read(screen), /Coles|Open Food Facts results/);
+  screen.blur();
 });

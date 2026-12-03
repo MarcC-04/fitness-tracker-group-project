@@ -136,9 +136,9 @@ export type OnlineResult = { barcode: string; name: string; brand: string | null
 const BARCODE = /^(?:[0-9]{8}|[0-9]{12,14})$/;
 const optionalText = (value: unknown) => value === null || (typeof value === 'string' && value.length > 0);
 
-// Mirrors the backend: at least two letters or numbers once punctuation is removed.
+// Automatic searches need at least three letters or numbers.
 export function onlineSearchReady(input: string): boolean {
-  return input.replace(/[^\p{L}\p{N}]+/gu, '').length >= 2 && input.trim().length <= 100;
+  return input.replace(/[^\p{L}\p{N}]+/gu, '').length >= 3 && input.trim().length <= 100;
 }
 export function onlineResults(value: unknown): OnlineResult[] {
   const row = record(value, 'Invalid search response.');

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
@@ -28,11 +28,12 @@ export default function FoodLogScreen() {
   const day = typeof params.date === 'string' && isDateOnly(params.date) ? params.date : today;
   const previous = shiftDate(day, -1), next = shiftDate(day, 1);
   const { session, checking, sessionError, retrySession, loggingOut, handleLogout, logoutError } = useAuthenticatedSession();
-  const log = useFoodLog(session, retrySession, day, today);
   const draftOwner = session ? `${getSessionGeneration()}:${session.user.id}:${session.access_token}` : '';
   const [draft, setDraft] = useState(newDraft(''));
   // A different account or session never inherits another's half-typed entry.
   const form = draft.owner === draftOwner ? draft : newDraft(draftOwner);
+  const log = useFoodLog(session, retrySession, day, today,
+    form.mode === 'pick' && form.foodId === null && !loggingOut ? form.search : '');
   const [confirming, setConfirming] = useState<{ owner: string; id: string | number | null }>({ owner: '', id: null });
   const disabled = !log.loaded || log.loading || log.saving || log.needsReload || loggingOut;
   const selected = log.foods.find(item => item.id === form.foodId) ?? null;
@@ -102,8 +103,9 @@ export default function FoodLogScreen() {
         <TextField label="Search foods" placeholder="e.g. oats" value={form.search} editable={!disabled}
           onChangeText={search => update({ search, foodId: null }, ['food'])} error={form.errors.food} autoCorrect={false} />
         {selected ? null : <View style={styles.matches}>
+          <Text style={styles.smallHeading}>Saved foods</Text>
           {matches.length === 0 ? <Text style={styles.caption}>
-            {log.foods.length === 0 ? 'No foods saved yet. Create one with “New food”.' : 'No saved foods match. Search Open Food Facts below, or create a new food.'}
+            {log.foods.length === 0 ? 'No foods saved yet. Create one with “New food”.' : 'No saved foods match.'}
           </Text> : matches.map(item => (
             <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Choose ${item.name}`} disabled={disabled}
               onPress={() => choose(item)} style={({ pressed }) => [styles.match, pressed && styles.pressed]}>
@@ -112,12 +114,18 @@ export default function FoodLogScreen() {
             </Pressable>
           ))}
           <View style={styles.online}>
-            <Button title={log.online.searching ? 'Searching Open Food Facts...' : 'Search Open Food Facts'} variant="secondary"
-              disabled={!log.loaded || loggingOut || log.online.searching || !onlineSearchReady(form.search)}
-              onPress={() => void log.searchOnline(form.search)} />
-            {!onlineSearchReady(form.search) && !log.online.query ? <Text style={styles.caption}>
-              Can&apos;t find it? Type a product name and search Open Food Facts.</Text> : null}
-            {log.online.error ? <Text style={styles.error} accessibilityRole="alert">{log.online.error}</Text> : null}
+            <Text style={styles.smallHeading}>Open Food Facts</Text>
+            {log.online.searching ? <View style={styles.resultHeading}>
+              <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Searching Open Food Facts" />
+              <Text style={styles.caption} accessibilityLiveRegion="polite">Searching Open Food Facts...</Text>
+            </View> : null}
+            {!onlineSearchReady(form.search) ? <Text style={styles.caption}>
+              Type at least 3 characters to search more foods.</Text> : null}
+            {log.online.error ? <>
+              <Text style={styles.error} accessibilityRole="alert">{log.online.error}</Text>
+              <Button title="Retry search" variant="secondary" disabled={disabled || loggingOut}
+                onPress={() => void log.searchOnline(form.search)} />
+            </> : null}
             {/* A failed search has no results; a failed import keeps them so another can be tried. */}
             {log.online.query && !log.online.searching && (log.online.results.length > 0 || !log.online.error) ? <>
               <Text style={styles.smallHeading}>{log.online.results.length

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSessionGeneration, isSessionExpired, Session } from '../lib/session';
 import { dayRange, eatenAt, entryList, food, Food, FoodInput, FoodLogEntry, FoodLogError,
-  foodList, foodLogRequest, OnlineResult, onlineResults, savedEntry } from '../lib/foodLog';
+  foodList, foodLogRequest, OnlineResult, onlineResults, onlineSearchReady, savedEntry } from '../lib/foodLog';
 
 type Scope = { owner: string; session: Session; generation: number; active: boolean; busy: boolean; controller: AbortController };
 // query is the text the results belong to; importing is the barcode being added.
@@ -14,7 +14,7 @@ const NO_ONLINE: Online = { query: '', results: [], searching: false, importing:
 const EMPTY: State = { owner: '', foods: [], entries: [], loaded: false, loading: false,
   saving: false, needsReload: false, error: '', message: '', online: NO_ONLINE };
 
-export function useFoodLog(session: Session | null, retryAuthentication: () => void, day: string, today: string) {
+export function useFoodLog(session: Session | null, retryAuthentication: () => void, day: string, today: string, searchText = '') {
   const owner = session ? `${getSessionGeneration()}:${session.user.id}:${session.access_token}:${day}` : '';
   const [state, setState] = useState(EMPTY);
   const [retry, setRetry] = useState(0);
@@ -24,6 +24,9 @@ export function useFoodLog(session: Session | null, retryAuthentication: () => v
   const authRetry = useRef(retryAuthentication);
   const recheckedOwner = useRef('');
   const searchSequence = useRef(0);
+  const searchController = useRef<AbortController | null>(null);
+  const pendingSearch = useRef('');
+  const searchCache = useRef(new Map<string, OnlineResult[]>());
   ownerRef.current = owner; stateRef.current = state; authRetry.current = retryAuthentication;
   const isCurrent = useCallback((scope: Scope) => scope.active && scopeRef.current === scope && ownerRef.current === scope.owner &&
     scope.generation === getSessionGeneration() && !isSessionExpired(scope.session), []);
@@ -65,7 +68,7 @@ export function useFoodLog(session: Session | null, retryAuthentication: () => v
       scope.busy = false;
       if (isCurrent(scope)) setState(previous => ({ ...previous, loading: false }));
     });
-    return () => { scope.active = false; scope.controller.abort(); };
+    return () => { scope.active = false; scope.controller.abort(); searchController.current?.abort(); };
   }, [session, owner, retry, load, isCurrent, handleAuth]);
 
   async function mutate(operation: Operation, onConfirmed: () => void) {
@@ -125,42 +128,83 @@ export function useFoodLog(session: Session | null, retryAuthentication: () => v
     }
   }
 
-  // Searching and importing don't change the log, so they run alongside other
-  // work. Importing is safe to repeat: the backend saves each barcode once.
-  async function searchOnline(text: string) {
+  const cancelOnlineSearch = useCallback(() => {
+    searchSequence.current++;
+    searchController.current?.abort();
+    searchController.current = null;
+    pendingSearch.current = '';
+  }, []);
+  const clearOnline = useCallback(() => {
+    cancelOnlineSearch();
+    setState(previous => previous.online === NO_ONLINE ? previous : { ...previous, online: NO_ONLINE });
+  }, [cancelOnlineSearch]);
+
+  // Keep the existing transport and parsing; cache successful searches for this session.
+  const searchOnline = useCallback(async (text: string) => {
     const scope = scopeRef.current;
-    if (!scope || !isCurrent(scope) || stateRef.current.owner !== owner || !stateRef.current.loaded) return;
-    const sequence = ++searchSequence.current;
-    const query = text.trim();
+    const query = text.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!scope || !isCurrent(scope) || stateRef.current.owner !== owner || !stateRef.current.loaded ||
+      !onlineSearchReady(query) || pendingSearch.current === query) return;
+    cancelOnlineSearch();
+    const sequence = searchSequence.current;
     const latest = () => isCurrent(scope) && sequence === searchSequence.current;
+    const cached = searchCache.current.get(query);
+    if (cached) {
+      setState(previous => ({ ...previous, online: { ...NO_ONLINE, query, results: cached } }));
+      return;
+    }
+    const controller = new AbortController();
+    searchController.current = controller;
+    pendingSearch.current = query;
     setState(previous => ({ ...previous, online: { ...NO_ONLINE, query, searching: true } }));
     try {
-      const results = onlineResults(await foodLogRequest(scope.session, scope.generation, scope.controller.signal,
+      const results = onlineResults(await foodLogRequest(scope.session, scope.generation, controller.signal,
         `/api/foods/search?q=${encodeURIComponent(query)}`));
-      if (latest()) setState(previous => ({ ...previous, online: { ...NO_ONLINE, query, results } }));
+      if (latest()) {
+        searchCache.current.set(query, results);
+        setState(previous => ({ ...previous, online: { ...NO_ONLINE, query, results } }));
+      }
     } catch (error) {
-      if (!isCurrent(scope)) return;
+      if (!latest()) return;
       handleAuth(scope, error);
-      if (latest()) setState(previous => ({ ...previous, online: { ...NO_ONLINE, query,
+      setState(previous => ({ ...previous, online: { ...NO_ONLINE, query,
         error: error instanceof FoodLogError ? error.message : 'Online search failed. Please try again.' } }));
+    } finally {
+      if (sequence === searchSequence.current) {
+        pendingSearch.current = '';
+        searchController.current = null;
+      }
     }
-  }
+  }, [owner, isCurrent, handleAuth, cancelOnlineSearch]);
+
+  useEffect(() => { searchCache.current.clear(); }, [owner]);
+  const query = searchText.trim().replace(/\s+/g, ' ').toLowerCase();
+  const searchEnabled = !!session && state.owner === owner && state.loaded && !state.loading && !state.saving && !state.needsReload;
+  useEffect(() => {
+    clearOnline();
+    if (!searchEnabled || !onlineSearchReady(query)) return;
+    const timer = setTimeout(() => { void searchOnline(query); }, 600);
+    return () => { clearTimeout(timer); cancelOnlineSearch(); };
+  }, [query, searchEnabled, searchOnline, clearOnline, cancelOnlineSearch]);
+
   async function importOnline(result: OnlineResult, onImported: (item: Food) => void) {
     const scope = scopeRef.current;
     const snapshot = stateRef.current;
     if (!scope || !isCurrent(scope) || snapshot.owner !== owner || snapshot.online.importing) return;
     const known = result.food_id === null ? undefined : snapshot.foods.find(item => item.id === result.food_id);
     if (known) { onImported(known); return; }
+    const sequence = searchSequence.current;
+    const current = () => isCurrent(scope) && sequence === searchSequence.current;
     setState(previous => ({ ...previous, online: { ...previous.online, importing: result.barcode, error: '' } }));
     try {
       const saved = food(await foodLogRequest(scope.session, scope.generation, scope.controller.signal,
         `/api/foods/barcode/${encodeURIComponent(result.barcode)}`));
-      if (!isCurrent(scope)) return;
+      if (!current()) return;
       setState(previous => ({ ...previous, foods: [...previous.foods.filter(item => item.id !== saved.id), saved],
         online: { ...previous.online, importing: '' } }));
       onImported(saved);
     } catch (error) {
-      if (!isCurrent(scope)) return;
+      if (!current()) return;
       handleAuth(scope, error);
       setState(previous => ({ ...previous, online: { ...previous.online, importing: '',
         error: error instanceof FoodLogError ? error.message : `Couldn't add ${result.name}. Please try again.` } }));
@@ -168,10 +212,10 @@ export function useFoodLog(session: Session | null, retryAuthentication: () => v
   }
 
   const visible = state.owner === owner && session ? state : EMPTY;
-  return { ...visible, owner, refresh: () => { if (!scopeRef.current?.busy) setRetry(value => value + 1); },
+  return { ...visible, online: visible.online.query === query ? visible.online : NO_ONLINE, owner, refresh: () => { if (!scopeRef.current?.busy) setRetry(value => value + 1); },
     log: (foodId: number, grams: number, confirmed: () => void) => mutate({ kind: 'log', foodId, grams }, confirmed),
     createAndLog: (values: FoodInput, grams: number, confirmed: () => void) => mutate({ kind: 'create', values, grams }, confirmed),
     remove: (id: FoodLogEntry['id'], confirmed: () => void) => mutate({ kind: 'delete', id }, confirmed),
     searchOnline, importOnline,
-    clearOnline: () => { searchSequence.current++; setState(previous => ({ ...previous, online: NO_ONLINE })); } };
+    clearOnline };
 }
