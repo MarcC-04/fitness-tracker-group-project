@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
-import { saveSession, SessionStorageError } from '../lib/session';
+import { saveSession, SessionStorageError, subscribeToSessionClear } from '../lib/session';
 import { authRequest, AuthRequestTimeoutError } from '../lib/authRequest';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
@@ -18,6 +18,12 @@ export default function LoginScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Tabs keep Login mounted, so listen for session changes even while hidden.
+  useEffect(() => subscribeToSessionClear(() => {
+    setEmail('');
+    setPassword('');
+  }), []);
 
   async function handleSubmit() {
     const found: Errors = {};
@@ -41,6 +47,7 @@ export default function LoginScreen() {
           expires_at: data.session.expires_at,
           user: data.user,
         });
+        setPassword('');
         router.replace('/dashboard');
       } else if (res.status === 401) {
         setMessage("Incorrect email or password, or your email hasn't been confirmed yet.");
