@@ -129,3 +129,32 @@ export function entryList(value: unknown, range: { from: string; to: string }): 
   }
   return entries.sort((a, b) => Date.parse(a.eaten_at) - Date.parse(b.eaten_at));
 }
+
+// Open Food Facts name search (GET /api/foods/search). Results carry no nutrition;
+// choosing one imports it through GET /api/foods/barcode/:barcode.
+export type OnlineResult = { barcode: string; name: string; brand: string | null; quantity: string | null; food_id: number | null };
+const BARCODE = /^(?:[0-9]{8}|[0-9]{12,14})$/;
+const optionalText = (value: unknown) => value === null || (typeof value === 'string' && value.length > 0);
+
+// Automatic searches need at least three letters or numbers.
+export function onlineSearchReady(input: string): boolean {
+  return input.replace(/[^\p{L}\p{N}]+/gu, '').length >= 3 && input.trim().length <= 100;
+}
+export function onlineResults(value: unknown): OnlineResult[] {
+  const row = record(value, 'Invalid search response.');
+  if (!Array.isArray(row.results)) throw new FoodLogError('Invalid search response.');
+  return row.results.map(item => {
+    const result = record(item, 'Invalid search response.');
+    if (typeof result.barcode !== 'string' || !BARCODE.test(result.barcode) || typeof result.name !== 'string' ||
+      !result.name.trim() || !optionalText(result.brand) || !optionalText(result.quantity) ||
+      !(result.food_id === null || (Number.isSafeInteger(result.food_id) && (result.food_id as number) > 0))) {
+      throw new FoodLogError('Invalid search response.');
+    }
+    return { barcode: result.barcode, name: result.name.trim(), brand: result.brand as string | null,
+      quantity: result.quantity as string | null, food_id: result.food_id as number | null };
+  });
+}
+// "Coles · 1800 g", "Coles", "1800 g" or "".
+export function resultDetails(result: OnlineResult): string {
+  return [result.brand, result.quantity].filter(Boolean).join(' · ');
+}

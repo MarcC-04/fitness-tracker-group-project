@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
@@ -10,7 +10,7 @@ import { useFoodLog } from '../hooks/useFoodLog';
 import { getSessionGeneration } from '../lib/session';
 import { displayDate, isDateOnly, localToday, shiftDate } from '../lib/budget';
 import { dayTotals, entryTime, Food, formatAmount, MACRO_LIMITS, matchingFoods, MAX_GRAMS, Nutrition,
-  parseGrams, parseNutrient, scaled } from '../lib/foodLog';
+  onlineSearchReady, parseGrams, parseNutrient, resultDetails, scaled } from '../lib/foodLog';
 
 type NewFood = { name: string } & Record<keyof Nutrition, string>;
 type Draft = { owner: string; mode: 'pick' | 'create'; search: string; foodId: number | null; grams: string;
@@ -28,11 +28,12 @@ export default function FoodLogScreen() {
   const day = typeof params.date === 'string' && isDateOnly(params.date) ? params.date : today;
   const previous = shiftDate(day, -1), next = shiftDate(day, 1);
   const { session, checking, sessionError, retrySession, loggingOut, handleLogout, logoutError } = useAuthenticatedSession();
-  const log = useFoodLog(session, retrySession, day, today);
   const draftOwner = session ? `${getSessionGeneration()}:${session.user.id}:${session.access_token}` : '';
   const [draft, setDraft] = useState(newDraft(''));
   // A different account or session never inherits another's half-typed entry.
   const form = draft.owner === draftOwner ? draft : newDraft(draftOwner);
+  const log = useFoodLog(session, retrySession, day, today,
+    form.mode === 'pick' && form.foodId === null && !loggingOut ? form.search : '');
   const [confirming, setConfirming] = useState<{ owner: string; id: string | number | null }>({ owner: '', id: null });
   const disabled = !log.loaded || log.loading || log.saving || log.needsReload || loggingOut;
   const selected = log.foods.find(item => item.id === form.foodId) ?? null;
@@ -46,6 +47,14 @@ export default function FoodLogScreen() {
     setDraft({ ...form, ...changes, errors });
   }
   function choose(item: Food) { update({ foodId: item.id, search: item.name }, ['food']); }
+  // Imports finish later; apply to the latest draft so grams typed meanwhile survive.
+  function chooseImported(item: Food) {
+    setDraft(current => {
+      if (current.owner !== draftOwner) return current;
+      const { food: _cleared, ...errors } = current.errors;
+      return { ...current, mode: 'pick', foodId: item.id, search: item.name, errors };
+    });
+  }
   function changeNewFood(key: keyof NewFood, value: string) {
     update({ newFood: { ...form.newFood, [key]: value } }, [key]);
   }
@@ -54,7 +63,7 @@ export default function FoodLogScreen() {
     const errors: Draft['errors'] = {};
     const grams = parseGrams(form.grams);
     if (grams === null) errors.grams = `Enter an amount above 0 and up to ${MAX_GRAMS} g.`;
-    const reset = () => setDraft(newDraft(draftOwner));
+    const reset = () => { setDraft(newDraft(draftOwner)); log.clearOnline(); };
     if (form.mode === 'pick') {
       if (!selected) errors.food = 'Choose a food from the list, or create a new one.';
       if (Object.keys(errors).length) { setDraft({ ...form, errors }); return; }
@@ -94,8 +103,9 @@ export default function FoodLogScreen() {
         <TextField label="Search foods" placeholder="e.g. oats" value={form.search} editable={!disabled}
           onChangeText={search => update({ search, foodId: null }, ['food'])} error={form.errors.food} autoCorrect={false} />
         {selected ? null : <View style={styles.matches}>
+          <Text style={styles.smallHeading}>Saved foods</Text>
           {matches.length === 0 ? <Text style={styles.caption}>
-            {log.foods.length === 0 ? 'No foods saved yet. Create one with “New food”.' : 'No matching foods. Try another word or create a new food.'}
+            {log.foods.length === 0 ? 'No foods saved yet. Create one with “New food”.' : 'No saved foods match.'}
           </Text> : matches.map(item => (
             <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Choose ${item.name}`} disabled={disabled}
               onPress={() => choose(item)} style={({ pressed }) => [styles.match, pressed && styles.pressed]}>
@@ -103,6 +113,44 @@ export default function FoodLogScreen() {
               <Text style={styles.caption}>{formatAmount(item.calories)} kcal · P {formatAmount(item.protein)} · C {formatAmount(item.carbs)} · F {formatAmount(item.fat)} per 100 g</Text>
             </Pressable>
           ))}
+          <View style={styles.online}>
+            <Text style={styles.smallHeading}>Open Food Facts</Text>
+            {log.online.searching ? <View style={styles.resultHeading}>
+              <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Searching Open Food Facts" />
+              <Text style={styles.caption} accessibilityLiveRegion="polite">Searching Open Food Facts...</Text>
+            </View> : null}
+            {!onlineSearchReady(form.search) ? <Text style={styles.caption}>
+              Type at least 3 characters to search more foods.</Text> : null}
+            {log.online.error ? <>
+              <Text style={styles.error} accessibilityRole="alert">{log.online.error}</Text>
+              <Button title="Retry search" variant="secondary" disabled={disabled || loggingOut}
+                onPress={() => void log.searchOnline(form.search)} />
+            </> : null}
+            {/* A failed search has no results; a failed import keeps them so another can be tried. */}
+            {log.online.query && !log.online.searching && (log.online.results.length > 0 || !log.online.error) ? <>
+              <Text style={styles.smallHeading}>{log.online.results.length
+                ? `Open Food Facts results for “${log.online.query}”`
+                : `No products with full nutrition found for “${log.online.query}”.`}</Text>
+              {log.online.results.map(result => {
+                const importing = log.online.importing === result.barcode;
+                const details = resultDetails(result);
+                return <Pressable key={result.barcode} accessibilityRole="button"
+                  accessibilityLabel={`Use ${result.name}${details ? `, ${details}` : ''}`}
+                  accessibilityState={{ disabled: !!log.online.importing || loggingOut, busy: importing }}
+                  disabled={!!log.online.importing || loggingOut}
+                  onPress={() => void log.importOnline(result, chooseImported)}
+                  style={({ pressed }) => [styles.match, pressed && styles.pressed]}>
+                  <View style={styles.resultHeading}>
+                    <Text style={[styles.matchName, styles.shrink]}>{result.name}</Text>
+                    {importing ? <Text style={styles.badge}>Adding...</Text> : result.food_id ? <Text style={styles.badge}>Saved</Text> : null}
+                  </View>
+                  {details ? <Text style={styles.caption}>{details}</Text> : null}
+                </Pressable>;
+              })}
+              {log.online.results.length ? <Text style={styles.caption}>
+                Nutrition comes from Open Food Facts, a crowd-sourced database. Check it against the label if it looks off.</Text> : null}
+            </> : null}
+          </View>
         </View>}
       </> : <>
         <TextField label="Food name" placeholder="e.g. Greek yoghurt" value={form.newFood.name} maxLength={200}
@@ -265,6 +313,11 @@ const styles = StyleSheet.create({
   match: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, gap: 3, minHeight: 44 },
   pressed: { backgroundColor: '#eaf1e9' },
   matchName: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  online: { gap: 8, marginTop: 6 },
+  smallHeading: { color: colors.text, fontSize: 14, fontWeight: '600', marginTop: 4 },
+  resultHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  badge: { color: colors.primary, fontSize: 12, fontWeight: '600', backgroundColor: '#edf3ed', borderRadius: 10,
+    paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   macroGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   macroField: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
   notice: { color: colors.primary, fontSize: 13, lineHeight: 20 },
