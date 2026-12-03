@@ -68,6 +68,13 @@ function createRouter(initialStack) {
       if (index === -1) stack.splice(stack.length - 1, 1, value);
       else stack.splice(index + 1);
     },
+        // Tab navigation: go to the existing screen instead of adding a duplicate
+    navigate(value) {
+      routes.push(value);
+      const index = stack.lastIndexOf(value);
+      if (index === -1) stack.splice(stack.length - 1, 1, value);
+      else stack.splice(index + 1);
+    },
     back() { if (stack.length > 1) stack.pop(); },
   };
 }

@@ -179,7 +179,7 @@ export default function WorkoutsScreen() {
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={88}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <Text style={styles.title}>{workoutId ? 'Your workout' : 'Recent workouts'}</Text>
-      <Button title="Back to Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={api.saving || loggingOut || editing} />
+      <Button title="Back to Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={api.saving || loggingOut || editing} />
       {workoutId ? <Button title="Workout history" variant="secondary" onPress={() => router.replace('/workouts')} disabled={api.saving || loggingOut || editing} /> : null}
       {api.loading ? <Text style={styles.subtitle}>Loading workouts...</Text> : null}
       {api.saving ? <Text style={styles.subtitle}>Saving workout...</Text> : null}

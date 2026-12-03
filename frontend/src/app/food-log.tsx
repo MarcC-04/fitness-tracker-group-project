@@ -170,9 +170,8 @@ export default function FoodLogScreen() {
             <Text style={styles.title}>Food log</Text>
             <Text style={styles.body}>Track what you eat and see your calories and macros add up.</Text>
           </View>
-          <View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={loggingOut} /></View>
+          <View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} /></View>
         </View>
-
         <View style={[styles.dayCard, wide && styles.dayCardWide]}>
           <View style={styles.shrink}>
             <Text style={styles.kicker}>{day === today ? 'TODAY' : day === shiftDate(today, -1) ? 'YESTERDAY' : day < today ? 'PAST DAY' : 'FUTURE DAY'}</Text>

@@ -126,7 +126,7 @@ export default function TreatRouletteScreen() {
         <View style={compact ? styles.headingText : styles.shrink}><Text style={styles.kicker}>A LITTLE ROOM FOR SOMETHING GOOD</Text>
           <Text style={styles.title} accessibilityRole="header">Spin Your Savings</Text>
           <Text style={styles.body}>Treat yourself without breaking your budget.</Text></View>
-        <Button title="Food budget" variant="secondary" disabled={loggingOut} onPress={() => router.dismissTo('/budget')} />
+        <Button title="Food budget" variant="secondary" disabled={loggingOut} onPress={() => router.navigate('/budget')} />
       </View>
       <View style={styles.toolbar}><Text style={[styles.caption, styles.shrink]}>{displayDate(budget.week)} - {displayDate(shiftDate(budget.week, 6)!)}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Refresh balance" accessibilityState={{ disabled: !!busy }} disabled={!!busy} onPress={refresh}
@@ -146,7 +146,7 @@ export default function TreatRouletteScreen() {
         </View>
         {money === null ? <View style={styles.card}><Text style={styles.sectionTitle}>Set a weekly budget first</Text>
           <Text style={styles.body}>Set your weekly target in Food Budget to find affordable treats.</Text>
-          <Button title="Set budget in Food Budget" onPress={() => router.dismissTo('/budget')} disabled={loggingOut} /></View> : null}
+          <Button title="Set budget in Food Budget" onPress={() => router.navigate('/budget')} disabled={loggingOut} /></View> : null}
         {money !== null && money <= 0 ? <View style={styles.notice}><Text style={styles.sectionTitle}>No room in this week&apos;s budget</Text>
           <Text style={styles.body}>Keep spending on pause. Enjoy a favourite song or a relaxing break instead.</Text></View> : null}
         <View testID={wide ? 'roulette-columns' : 'roulette-stacked'} style={[styles.content, wide && styles.columns]}>
@@ -189,7 +189,7 @@ export default function TreatRouletteScreen() {
                   <Text style={styles.body}>You&apos;d still have {euros(money! - selected.priceCents)} left if you bought it.</Text>
                   <Text style={styles.caption}>Your current balance is unchanged. Check the actual price and portion before logging a purchase.</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel="Open Food Budget to log a purchase" accessibilityState={{ disabled: loggingOut }} disabled={loggingOut}
-                    onPress={() => router.dismissTo('/budget')} onFocus={() => setFocusedAction('purchase')} onBlur={() => setFocusedAction('')}
+                    onPress={() => router.navigate('/budget')} onFocus={() => setFocusedAction('purchase')} onBlur={() => setFocusedAction('')}
                     style={({ pressed }) => [styles.quietAction, styles.purchaseAction, pressed && styles.pressed, focusedAction === 'purchase' && styles.focused]}>
                     <Text style={styles.saveText}>Log an actual purchase {'\u2192'}</Text></Pressable>
                 </> : <Text style={styles.body}>Keep a little more for later. Your balance is unchanged; no money is moved or recorded as permanent savings.</Text>}

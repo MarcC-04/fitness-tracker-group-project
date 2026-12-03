@@ -1,25 +1,62 @@
-import { Stack } from 'expo-router';
+import { Tabs } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import type { ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
+
+type IconName = keyof typeof Ionicons.glyphMap;
+
+function tabIcon(name: IconName) {
+  return ({ color, size }: { color: ColorValue; size: number }) => (
+    <Ionicons name={name} color={color as string} size={size} />
+  );
+}
+
+// Pages for logged-out users: no tab and no tab bar
+const loggedOut = { href: null, tabBarStyle: { display: 'none' as const } };
 
 export default function RootLayout() {
   return (
-    <Stack
+    <Tabs
       screenOptions={{
         headerStyle: { backgroundColor: colors.surface },
         headerTintColor: colors.text,
-        contentStyle: { backgroundColor: colors.background },
+        sceneStyle: { backgroundColor: colors.background },
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Fitness App' }} />
-      <Stack.Screen name="signup" options={{ title: 'Sign up' }} />
-      <Stack.Screen name="login" options={{ title: 'Log in' }} />
-      <Stack.Screen name="dashboard" options={{ title: 'Dashboard' }} />
-      <Stack.Screen name="workouts" options={{ title: 'Workouts' }} />
-      <Stack.Screen name="workout-progress" options={{ title: 'Workout Progress' }} />
-      <Stack.Screen name="food-log" options={{ title: 'Food log' }} />
-      <Stack.Screen name="budget" options={{ title: 'Food budget' }} />
-      <Stack.Screen name="treat-roulette" options={{ title: 'Spin Your Savings' }} />
-      <Stack.Screen name="profile" options={{ title: 'Your profile' }} />
-    </Stack>
+      {/* The 5 tabs, in order */}
+      <Tabs.Screen
+        name="dashboard"
+        options={{ title: 'Home', headerTitle: 'Dashboard', tabBarIcon: tabIcon('home-outline') }}
+      />
+      <Tabs.Screen
+        name="workouts"
+        options={{ title: 'Workouts', tabBarIcon: tabIcon('barbell-outline') }}
+      />
+      <Tabs.Screen
+        name="budget"
+        options={{ title: 'Food', headerTitle: 'Food budget', tabBarIcon: tabIcon('wallet-outline') }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{ title: 'Profile', headerTitle: 'Your profile', tabBarIcon: tabIcon('person-outline') }}
+      />
+      <Tabs.Screen
+        name="info"
+        options={{ title: 'Info', tabBarIcon: tabIcon('information-circle-outline') }}
+      />
+
+      {/* Logged-in pages reached from other screens: no tab, but the tab bar stays visible */}
+      <Tabs.Screen name="workout-progress" options={{ title: 'Workout Progress', href: null }} />
+      <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
+      <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
+
+      {/* Logged-out pages: no tab bar */}
+      <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut }} />
+      <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut }} />
+      <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut }} />
+    </Tabs>
   );
 }

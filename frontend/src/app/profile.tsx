@@ -23,7 +23,7 @@ export default function ProfileScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Your fitness profile</Text>
       <Text style={styles.subtitle}>Logged in as {session.user.email}</Text>
-      <Button title="Dashboard" variant="secondary" onPress={() => router.dismissTo('/dashboard')} disabled={loggingOut} />
+      <Button title="Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} />
 
       {profile.loading ? <Text style={styles.subtitle}>Loading your profile...</Text> : null}
       {profile.error ? <Text style={styles.error} accessibilityRole="alert">{profile.error}</Text> : null}
