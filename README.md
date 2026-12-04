@@ -29,6 +29,20 @@ Keep the secret key exclusively on the backend. Automated tests need no real key
 See [backend authentication](backend/AUTH.md) for login/logout endpoints, response
 formats, session behaviour and frontend/registration integration.
 
+## Configure Gemini for the backend 
+
+Install the Google Gemini SDK from the backend directory:
+
+cd backend
+npm install @google/genai
+
+Obtain an API key from Google AI Studio.
+
+Add the following setting to backend/.env:
+
+GEMINI_API_KEY=your_gemini_api_key
+
+
 ## Configure the frontend API URL
 
 Create `frontend/.env.local` using `frontend/.env.example` as a guide:
