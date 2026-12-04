@@ -33,8 +33,10 @@ formats, session behaviour and frontend/registration integration.
 
 Install the Google Gemini SDK from the backend directory:
 
+```sh****
 cd backend
 npm install @google/genai
+```
 
 Obtain an API key from Google AI Studio.
 
