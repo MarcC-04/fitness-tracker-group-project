@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { Link, useRouter } from 'expo-router';
+import AuthLayout from '../components/AuthLayout';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import { colors } from '../constants/theme';
@@ -66,8 +67,7 @@ export default function SignupScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Create your account</Text>
+    <AuthLayout title="Create your account">
 
       <TextField
         label="Email"
@@ -102,7 +102,7 @@ export default function SignupScreen() {
       />
 
       {message ? (
-        <Text style={isError ? styles.error : styles.success}>{message}</Text>
+        <Text style={isError ? styles.error : styles.success} accessibilityLiveRegion="polite">{message}</Text>
       ) : null}
 
       {message && !isError ? (
@@ -113,13 +113,11 @@ export default function SignupScreen() {
         Already have an account?{' '}
         <Link href="/login" style={styles.link}>Log in</Link>
       </Text>
-    </ScrollView>
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 24, gap: 16, width: '100%', maxWidth: 480, alignSelf: 'center' },
-  title: { fontSize: 26, fontWeight: '700', color: colors.text },
   success: { color: colors.success, fontSize: 15 },
   error: { color: colors.error, fontSize: 15 },
   footer: { fontSize: 15, color: colors.muted, textAlign: 'center' },

@@ -68,9 +68,9 @@ export default function RootLayout() {
       <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
 
       {/* Logged-out pages: no tab bar */}
-      <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut }} />
-      <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut }} />
-      <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut }} />
+      <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut, headerShown: false }} />
+      <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut, headerShown: false }} />
+      <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut, headerShown: false }} />
     </Tabs>
   );
 }

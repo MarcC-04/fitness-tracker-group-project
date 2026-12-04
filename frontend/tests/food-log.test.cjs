@@ -169,16 +169,16 @@ test('Shows daily totals and per-entry nutrition', async () => {
   const text = read(screen);
   assert.match(text, /2 entries/);
   // 50g oats = 190 kcal; 200g yoghurt = 194 kcal.
-  assert.match(text, /384\s+kcal this day/);
+  assert.match(text, /384\s+kcal/);
   assert.match(text, /190 kcal/); assert.match(text, /194 kcal/);
-  assert.match(text, /24.5 g\s+Protein/);
+  assert.match(text, /Protein\s+24.5 g/);
   screen.blur();
 });
 
 test('Shows an empty state for a day with no entries', async () => {
   const { screen } = await setup();
   assert.match(read(screen), /Nothing logged yet/);
-  assert.match(read(screen), /0\s+kcal this day/);
+  assert.match(read(screen), /0\s+kcal/);
   screen.blur();
 });
 
@@ -230,7 +230,7 @@ test('Creates a new food, then logs it', async () => {
   assert.equal(JSON.parse(createLog.body).food_id, 100);
   assert.equal(store.logs.length, 1);
   assert.match(read(screen), /Banana/);
-  assert.match(read(screen), /106.8\s+kcal this day/);
+  assert.match(read(screen), /106.8\s+kcal/);
   screen.blur();
 });
 
@@ -624,4 +624,27 @@ test('Manual nutrition requires explicit zero values and never treats blanks as 
   const food = JSON.parse(writes(f)[0].body);
   assert.deepEqual(food, { name: 'Water', calories: 0, protein: 0, carbs: 0, fat: 0 });
   screen.blur();
+});
+
+
+test('Saved food results expand on demand and reset when the query changes without writes', async () => {
+  const foods = Array.from({length: 12}, (_, i) => ({...oats, id: i+1, name: 'Food '+String(i+1).padStart(2,'0')}));
+  const {f,screen} = await setup({foods});
+  const choices = () => screen.nodes().filter(n => n.props?.accessibilityLabel?.startsWith('Choose Food '));
+  assert.equal(choices().length,3); screen.button('Show more saved foods').onPress(); await settle();
+  assert.equal(choices().length,8); screen.button('Show more saved foods').onPress(); await settle();
+  assert.equal(choices().length,12);
+  screen.field('Search foods').onChangeText('Food 01'); await settle(); assert.equal(choices().length,1);
+  screen.field('Search foods').onChangeText(''); await settle(); assert.equal(choices().length,3);
+  assert.equal(writes(f).length,0); screen.blur();
+});
+
+test('Showing more online results reuses the loaded search and does not import or log a product', async () => {
+  const {f,screen,store} = await online();
+  store.online=Array.from({length:7},(_,i)=>({...coles,barcode:String(9000000000000+i),name:'Oats '+i}));
+  await searchFor(f,screen,'oats');
+  const results=()=>screen.nodes().filter(n=>n.props?.accessibilityLabel?.startsWith('Use Oats '));
+  assert.equal(results().length,3); screen.button('Show more online foods').onPress(); await settle();
+  assert.equal(results().length,7); assert.equal(store.searches.length,1);
+  assert.equal(store.imports.length,0); assert.equal(writes(f).length,0); screen.blur();
 });

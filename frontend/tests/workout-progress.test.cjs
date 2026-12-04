@@ -169,7 +169,7 @@ test('Dashboard opens Progress and its return control dismisses back without dup
   const f = setup(), router = createRouter(['/dashboard']), dashboard = await f.restore('dashboard', router);
   dashboard.button('Workout Progress').onPress(); assert.deepEqual(router.stack, ['/dashboard', '/workout-progress']); dashboard.blur();
   const screen = await f.restore('workout-progress', router);
-  screen.button('Back to Dashboard').onPress(); assert.deepEqual(router.stack, ['/dashboard']); screen.blur();
+  screen.tab('Home').onPress(); assert.deepEqual(router.stack, ['/dashboard']); screen.blur();
 });
 
 test('An open progress screen rolls its weeks forward at local Monday midnight', async () => {

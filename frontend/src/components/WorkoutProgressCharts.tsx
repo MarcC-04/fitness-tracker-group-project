@@ -6,10 +6,13 @@ import { localToday, shiftDate } from '../lib/budget';
 export function WeeklyActivityChart({ weeks, width, fontScale }: {
   weeks: ActivityWeek[]; width: number; fontScale: number;
 }) {
-  const maximum = chartScale(Math.max(0, ...weeks.map(week => week.count)), true)[0];
-  return <ScrollView horizontal showsHorizontalScrollIndicator
+  const ticks = chartScale(Math.max(0, ...weeks.map(week => week.count)), true);
+  const maximum = ticks[0];
+  return <View style={styles.strengthRow}><View style={{ width: 28, height: 228 }} accessible={false}>
+    {ticks.map((value, index) => <Text key={index} style={[styles.axisLabel, { top: 20 + index * 40 }]}>{value}</Text>)}
+  </View><ScrollView horizontal showsHorizontalScrollIndicator
     style={styles.scroll} accessibilityLabel="Weekly completed workout counts">
-    <View style={[styles.weekPlot, { width: Math.max(width, 256 * fontScale) }]} testID="weekly-chart">
+    <View style={[styles.weekPlot, { width: Math.max(width - 28, 256 * fontScale) }]} testID="weekly-chart">
       <View style={styles.weekGrid} pointerEvents="none" accessible={false}>
         {[0, 1, 2, 3, 4].map(value => <View key={value} style={[styles.gridLine, { top: value * 40 }]} />)}
       </View>
@@ -27,7 +30,7 @@ export function WeeklyActivityChart({ weeks, width, fontScale }: {
         <View style={[styles.weekDot, { opacity: week.current ? 1 : 0 }]} />
       </View>)}
     </View>
-  </ScrollView>;
+  </ScrollView></View>;
 }
 
 export function StrengthChart({ points, selectedId, onSelect, width, fontScale, disabled }: {
@@ -73,7 +76,7 @@ export function StrengthChart({ points, selectedId, onSelect, width, fontScale, 
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 0, minWidth: 0 },
+  scroll: { flexGrow: 0, flexShrink: 1, minWidth: 0, maxWidth: '100%' },
   weekPlot: { flexDirection: 'row', paddingTop: 2, paddingBottom: 8 },
   weekGrid: { position: 'absolute', left: 0, right: 0, top: 26, height: 160 },
   gridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: colors.border },
@@ -82,7 +85,7 @@ const styles = StyleSheet.create({
   barTrack: { height: 160, width: '100%', alignItems: 'center', justifyContent: 'flex-end' },
   bar: { width: '52%', maxWidth: 36, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
   weekLabel: { marginTop: 10, fontSize: 11, lineHeight: 16, color: colors.muted, textAlign: 'center' },
-  currentText: { color: colors.primary, fontWeight: '800' },
+  currentText: { color: colors.primary, fontWeight: '700' },
   weekDot: { backgroundColor: colors.primary, height: 4, width: 4, borderRadius: 2, marginTop: 5 },
   strengthRow: { flexDirection: 'row', minWidth: 0 },
   axisLabel: { position: 'absolute', left: 0, fontSize: 11, color: colors.muted },

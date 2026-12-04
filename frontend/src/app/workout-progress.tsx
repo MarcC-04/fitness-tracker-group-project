@@ -4,7 +4,8 @@ import { useRouter } from 'expo-router';
 import Button from '../components/Button';
 import SessionStatus from '../components/SessionStatus';
 import { StrengthChart, WeeklyActivityChart } from '../components/WorkoutProgressCharts';
-import { colors } from '../constants/theme';
+import IconBadge from '../components/IconBadge';
+import { colors, spacing, surfaces, typography } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useWorkoutProgress } from '../hooks/useWorkoutProgress';
 import { completionDate, shortDate, weightLabel } from '../lib/workoutProgress';
@@ -16,7 +17,9 @@ export default function WorkoutProgressScreen() {
   const progress = useWorkoutProgress(session, retrySession);
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 1000 && fontScale < 1.4;
-  const chartWidth = wide ? (Math.min(width, 1200) - 68) / 2 - 42 : Math.min(width, 1200) - 66;
+  const initialChartWidth = wide ? (Math.min(width, 1440) - 88) / 2 - 50 : Math.min(width, 1440) - 82;
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const chartWidth = measuredWidth || initialChartWidth;
   const [selection, setSelection] = useState({ owner: '', name: '', workoutId: '' });
   const exercises = progress.data?.exercises ?? [];
   const exercise = exercises.find(item => selection.owner === progress.owner && item.name === selection.name) ?? exercises[0];
@@ -30,18 +33,13 @@ export default function WorkoutProgressScreen() {
   if (checking || !session) return <SessionStatus error={sessionError} onRetry={retrySession} />;
 
   return <ScrollView contentContainerStyle={[styles.container, wide && styles.containerWide]}>
-    <View style={styles.navigation}>
-      <Button title="Back to Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} />
-      <Button title={progress.loading ? 'Refreshing...' : 'Refresh progress'} variant="secondary"
-        onPress={progress.reload} disabled={progress.loading || loggingOut} />
+    <View style={[styles.hero, wide && styles.heroWide]}>
+      <View style={styles.heroHeading}><IconBadge name="stats-chart-outline" inverse /><View style={styles.headingCopy}>
+        <Text style={[styles.eyebrow, styles.heroEyebrow]}>YOUR TRAINING</Text><Text accessibilityRole="header" style={styles.title}>Workout Progress</Text>
+        <Text style={styles.subtitle}>Completed workouts only. Progress includes your full completed history.</Text>
+      </View></View>
+      <Button title={progress.loading ? 'Refreshing...' : 'Refresh progress'} tone="inverse" variant="secondary" icon="refresh-outline" onPress={progress.reload} disabled={progress.loading || loggingOut} />
     </View>
-    <View style={styles.hero}>
-      <Text style={styles.eyebrow}>YOUR TRAINING, OVER TIME</Text>
-      <Text accessibilityRole="header" style={styles.title}>Workout Progress</Text>
-      <Text style={styles.subtitle}>See your consistency and the weights you actually lifted.</Text>
-      <Text style={styles.hint}>Completed workouts only. Progress includes your full completed history.</Text>
-    </View>
-
     {progress.loading ? <View style={styles.feedback} accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
       <ActivityIndicator color={colors.primary} accessibilityLabel="Loading workout progress" />
       <Text style={styles.body}>Loading workout progress...</Text>
@@ -65,10 +63,10 @@ export default function WorkoutProgressScreen() {
             <Text style={styles.hint}>{shortDate(progress.weeks[0].start)} – {completionDate(shiftDate(thisWeek.start, 6)! + 'T12:00:00')}</Text>
           </View>
         </View>
-        <WeeklyActivityChart weeks={progress.weeks} width={chartWidth} fontScale={fontScale} />
+        <View onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}><WeeklyActivityChart weeks={progress.weeks} width={chartWidth} fontScale={fontScale} /></View>
         <View style={styles.note}>
           <Text style={styles.noteTitle}>{thisWeek.count} completed this week</Text>
-          <Text style={styles.hint}>Weeks run Monday to Sunday in your local time. The dark green bar is the current week.</Text>
+          <Text style={styles.hint}>Weeks run Monday to Sunday in your local time. The dark blue bar and dot mark the current week.</Text>
         </View>
         {!total ? <Text style={styles.body}>No completed workouts in these eight weeks. Complete a workout to add your first bar.</Text> : null}
       </View>
@@ -90,7 +88,7 @@ export default function WorkoutProgressScreen() {
               accessibilityState={{ selected: exercise?.name === item.name, disabled: loggingOut }}
               onPress={() => setSelection({ owner: progress.owner, name: item.name, workoutId: '' })}
               style={({ pressed }) => [styles.chip, exercise?.name === item.name && styles.chipSelected, pressed && styles.pressed]}>
-              <Text style={[styles.chipText, exercise?.name === item.name && styles.chipTextSelected]}>{item.name}</Text>
+              <Text style={[styles.chipText, exercise?.name === item.name && styles.chipTextSelected]}>{exercise?.name === item.name ? `✓ ${item.name}` : item.name}</Text>
             </Pressable>)}
           </View>
           {points.length ? <>
@@ -101,10 +99,10 @@ export default function WorkoutProgressScreen() {
                 <Text style={styles.weight}>{weightLabel(best!)}</Text></View>
             </View>
             <Text style={styles.hint}>Maximum weight (kg) · Oldest → newest</Text>
-            <StrengthChart points={points} selectedId={selected?.workout_id} width={chartWidth} fontScale={fontScale}
+            <View onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}><StrengthChart points={points} selectedId={selected?.workout_id} width={chartWidth} fontScale={fontScale}
               disabled={loggingOut} onSelect={point => setSelection({
                 owner: progress.owner, name: exercise.name, workoutId: point.workout_id,
-              })} />
+              })} /></View>
             <Text style={styles.hint}>Tap a point for its exact value. Scroll horizontally to explore longer histories. Each point is one session.</Text>
             {selected ? <View style={styles.note}>
               <Text style={styles.noteTitle}>{completionDate(selected.completed_at)} · {weightLabel(selected.max_weight)}</Text>
@@ -127,32 +125,34 @@ export default function WorkoutProgressScreen() {
 
     <View style={styles.footer}>
       <Text style={styles.hint}>Corrections to completed workouts appear after refreshing.</Text>
-      <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="secondary" onPress={handleLogout} disabled={loggingOut} />
+      <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" onPress={handleLogout} disabled={loggingOut} />
     </View>
     {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 1200, alignSelf: 'center', padding: 16, paddingBottom: 32, gap: 24 },
-  containerWide: { padding: 24, paddingBottom: 40 },
-  navigation: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  hero: { padding: 22, borderRadius: 20, backgroundColor: colors.surfaceMuted, gap: 10, borderWidth: 1, borderColor: colors.softBorder },
-  eyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  title: { color: colors.text, fontSize: 30, lineHeight: 38, fontWeight: '800' },
-  subtitle: { color: colors.muted, fontSize: 16, lineHeight: 24 },
+  container: { ...surfaces.page, padding: spacing.lg },
+  containerWide: { padding: spacing.xxl, paddingBottom: 40 },
+  heroEyebrow: { color: colors.onDarkMuted },
+  heroWide: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  heroHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, flexShrink: 1, minWidth: 0 },
+  hero: { ...surfaces.hero },
+  eyebrow: { ...typography.eyebrow, color: colors.primary },
+  title: { ...typography.title, color: colors.onDark },
+  subtitle: { ...typography.body, color: colors.onDarkMuted },
   hint: { color: colors.muted, fontSize: 12, lineHeight: 19 },
   body: { color: colors.muted, fontSize: 14, lineHeight: 22 },
   grid: { gap: 20, alignItems: 'stretch' },
-  gridWide: { flexDirection: 'row' },
+  gridWide: { flexDirection: 'row', alignItems: 'flex-start' },
   column: { flex: 1 },
-  card: { minWidth: 0, padding: 16, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, gap: 18 },
+  card: { ...surfaces.card },
   sectionTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headingCopy: { flex: 1, minWidth: 0, gap: 5 },
   cardTitle: { color: colors.text, fontSize: 20, lineHeight: 27, fontWeight: '700' },
-  badge: { color: colors.primary, backgroundColor: colors.surfaceMuted, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, fontSize: 10, fontWeight: '800' },
+  badge: { color: colors.primary, backgroundColor: colors.surfaceMuted, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, fontSize: 10, fontWeight: '700' },
   metricRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  metric: { color: colors.primary, fontSize: 48, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  metric: { color: colors.navySurface, fontSize: 44, lineHeight: 52, fontWeight: '700', fontVariant: ['tabular-nums'] },
   metricLabel: { color: colors.text, fontSize: 15, fontWeight: '600' },
   note: { padding: 14, borderRadius: 12, backgroundColor: colors.background, gap: 10 },
   noteTitle: { color: colors.text, fontSize: 14, lineHeight: 21, fontWeight: '600' },
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
   chipTextSelected: { color: colors.primaryText },
   pressed: { opacity: 0.65 },
   strengthMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
-  weight: { color: colors.primary, fontSize: 23, lineHeight: 30, fontWeight: '800' },
+  weight: { color: colors.navySurface, fontSize: 24, lineHeight: 32, fontWeight: '700' },
   empty: { paddingVertical: 18, gap: 12 },
   feedback: { padding: 40, gap: 16, alignItems: 'center', backgroundColor: colors.surface, borderRadius: 20 },
   footer: { borderTopWidth: 1, borderColor: colors.border, paddingTop: 20, gap: 16 },

@@ -259,6 +259,9 @@ function fixture(platform = 'web') {
     const IconBadge = load('src/components/IconBadge.tsx', {
       'react-native': native, '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': theme,
     }, globals).default;
+    const AuthLayout = load('src/components/AuthLayout.tsx', {
+      'react-native': native, './IconBadge': IconBadge, '../constants/theme': theme,
+    }, globals).default;
     const WorkoutTemplates = load('src/components/WorkoutTemplates.tsx', {
       'react-native': native, './Button': Button, './IconBadge': IconBadge, '../constants/theme': theme,
     }, globals).default;
@@ -291,9 +294,9 @@ function fixture(platform = 'web') {
       react: hooks, 'react-native': native, 'expo-router': routing,
       'expo-symbols': { SymbolView: 'symbol' },
       '../lib/dashboard': dashboardApi, '../hooks/useDashboardData': dashboardHook,
-      '../components/Button': Button, '../components/TextField': TextField,
+      '../components/Button': Button, '../components/IconButton': Button, '../components/TextField': TextField,
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
-      '../components/WorkoutTemplates': WorkoutTemplates, '../components/IconBadge': IconBadge,
+      '../components/AuthLayout': AuthLayout, '../components/WorkoutTemplates': WorkoutTemplates, '../components/IconBadge': IconBadge,
       '../lib/workouts': workoutApi,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
       '../lib/foodLog': foodLogApi, '../hooks/useFoodLog': foodLogHook,
@@ -339,7 +342,7 @@ function fixture(platform = 'web') {
         assert.ok(node, 'Missing field ' + label); return node.props;
       },
       option(value) {
-        const node = nodes(driver.render()).find(n => n.type === 'press' && text(n) === value);
+        const node = nodes(driver.render()).find(n => n.type === 'press' && (text(n) === value || n.props.accessibilityLabel === value));
         assert.ok(node, 'Missing option ' + value); return node.props;
       },
       fill(email = 'test@example.com') { for (const node of nodes(driver.render()).filter(n => n.type === TextField)) {

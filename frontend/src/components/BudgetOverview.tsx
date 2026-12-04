@@ -2,8 +2,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing } from '../constants/theme';
 import { budgetUsage, euros, WeeklyBudget } from '../lib/budget';
 
-type Props = { summary: WeeklyBudget; compact?: boolean; currentWeek?: boolean };
-export default function BudgetOverview({ summary, compact = false, currentWeek = true }: Props) {
+type Props = { summary: WeeklyBudget; compact?: boolean; currentWeek?: boolean; banner?: boolean };
+export default function BudgetOverview({ summary, compact = false, currentWeek = true, banner = false }: Props) {
   const { percent, fill } = budgetUsage(summary);
   const unset = summary.weekly_budget_cents === null;
   const over = summary.over_budget === true;
@@ -13,6 +13,28 @@ export default function BudgetOverview({ summary, compact = false, currentWeek =
     { label: 'Remaining budget', amount: unset ? 'Not set' : euros(summary.remaining_budget_cents!),
       hint: unset ? 'Add a target to see your balance' : over ? 'Above your weekly target' : 'Available against your target' },
   ];
+  if (banner) return <View testID="budget-overview-compact" style={[styles.hero, styles.banner, over && styles.heroOver]}>
+    <View style={styles.headingRow}><Text style={styles.eyebrow}>WEEKLY FOOD BUDGET</Text>
+      <View style={styles.badge}><Text style={styles.badgeText}>{unset ? 'Budget not set' : over ? 'Over budget' : 'Within budget'}</Text></View>
+    </View>
+    <View style={styles.bannerRow}>
+      <View style={styles.balanceBlock}>
+        <Text style={styles.bannerAmount} numberOfLines={1} adjustsFontSizeToFit>{unset ? 'Not set' : euros(summary.weekly_budget_cents!)}</Text>
+        <Text style={styles.inlineLabel}>{unset ? 'Set a repeating weekly target' : 'Your weekly target'}</Text>
+      </View>
+      <View style={styles.bannerMetrics}>
+        <View style={styles.bannerMetric}><Text style={styles.inlineLabel}>{currentWeek ? 'Spent this week' : 'Spent in selected week'}</Text>
+          <Text style={styles.inlineAmount} numberOfLines={1} adjustsFontSizeToFit>{euros(summary.total_spent_cents)}</Text></View>
+        <View style={styles.bannerMetric}><Text style={styles.inlineLabel}>{over ? 'Over budget by' : 'Remaining budget'}</Text>
+          <Text style={styles.inlineAmount} numberOfLines={1} adjustsFontSizeToFit>{unset ? 'Not set' : euros(Math.abs(summary.remaining_budget_cents!))}</Text></View>
+      </View>
+    </View>
+    <View style={styles.progressHeading}><Text style={styles.progressText}>Actual purchase spending</Text><Text style={styles.progressText}>{percent === null ? 'Set a budget to see usage' : summary.weekly_budget_cents === 0 ? 'Zero weekly budget' : `${percent}% used`}</Text></View>
+    <View accessibilityRole="progressbar" accessibilityLabel="Weekly budget usage" accessibilityValue={percent === null ? { text: 'Budget not set' } :
+      { min: 0, max: 100, now: fill, text: `${euros(summary.total_spent_cents)} spent of ${euros(summary.weekly_budget_cents!)} budget` }} style={styles.track}>
+      <View style={[styles.fill, { width: `${fill}%` }, over && styles.fillOver]} />
+    </View>
+  </View>;
   return (
     <View style={styles.overview} testID={compact ? 'budget-overview-compact' : 'budget-overview-full'}>
       <View style={[styles.hero, compact && styles.heroCompact, over && styles.heroOver]}>
@@ -53,6 +75,12 @@ export default function BudgetOverview({ summary, compact = false, currentWeek =
 }
 
 const styles = StyleSheet.create({
+  banner: { flex: 1, padding: 24, gap: 12, backgroundColor: colors.navy },
+  bannerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 20 },
+  balanceBlock: { flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0, gap: 4 },
+  bannerAmount: { color: colors.onDark, fontSize: 40, lineHeight: 48, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  bannerMetrics: { flexGrow: 1, flexShrink: 1, flexBasis: 260, maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: 20 },
+  bannerMetric: { flex: 1, minWidth: 0, gap: 8, paddingLeft: 16, borderLeftWidth: 1, borderLeftColor: colors.onDarkBorder },
   overview: { gap: 14 },
   hero: { backgroundColor: colors.navySurface, padding: spacing.xl, borderRadius: radii.card, gap: 12 },
   heroCompact: { padding: 20, gap: 8 },

@@ -361,6 +361,7 @@ for (const platform of ['web', 'ios']) {
     assert.equal(f.requests[0].url, 'https://backend.invalid/api/auth/me');
     pending.resolve(response(200, { user: f.user })); await flush();
     assert.deepEqual(screen.routes, ['/dashboard']);
+    assert.deepEqual(screen.router.stack, ['/dashboard']);
     assert.doesNotMatch(screen.text(), /Create an account|Train, eat/);
     screen.blur();
   });
@@ -393,15 +394,71 @@ for (const file of ['dashboard', 'profile', 'workouts']) {
   }
 }
 
-for (const value of [null, '{bad', JSON.stringify({ access_token: 'invalid' })]) {
-  test(`Home offers public navigation with missing/corrupt session ${value}`, async () => {
-    const f = fixture(); f.raw = value;
+for (const platform of ['web', 'ios', 'android']) {
+  for (const value of [null, '{bad', JSON.stringify({ access_token: 'invalid' })]) {
+    test(`${platform}: root replaces missing/corrupt session ${value} with Login`, async () => {
+      const f = fixture(platform); f.raw = value;
+      const screen = await f.restore('index');
+      assert.deepEqual(screen.routes, ['/login']);
+      assert.deepEqual(screen.router.stack, ['/login']);
+      assert.equal(f.allRequests.length, 0, 'Signed-out entry needs no auth or landing health request');
+      assert.doesNotMatch(screen.text(), /Train, eat|Create an account|Backend:/);
+      screen.render(); screen.appState('active'); await flush();
+      assert.deepEqual(screen.routes, ['/login'], 'Rendering again must not repeat the redirect');
+      screen.blur();
+    });
+  }
+}
+
+for (const platform of ['ios', 'android']) {
+  test(`${platform}: root waits for native storage before choosing an entry route`, async () => {
+    const f = fixture(platform), read = deferred();
+    f.nativeRead = () => read.promise;
     const screen = await f.restore('index');
-    screen.button('Log in'); screen.button('Create an account');
+    assert.match(screen.text(), /Checking your session/);
     assert.deepEqual(screen.routes, []);
-    assert.equal(f.requests.filter(r => r.url.endsWith('/api/auth/me')).length, 0);
-    screen.button('Log in').onPress(); assert.deepEqual(screen.routes, ['/login']);
+    assert.doesNotMatch(screen.text(), /Train, eat|Create an account/);
+    read.resolve(null); await flush();
+    assert.deepEqual(screen.routes, ['/login']);
+    assert.deepEqual(screen.router.stack, ['/login']);
     screen.blur();
+  });
+}
+
+test('Root verification timeout keeps its retry state and sends expired sessions to Login', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved()); const stored = f.raw;
+  f.handleRequest = (url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Aborted'))));
+  const screen = await f.restore('index');
+  await f.advance(10_000);
+  assert.match(screen.text(), /Unable to verify/); screen.button('Try again');
+  assert.equal(f.raw, stored); assert.deepEqual(screen.routes, []);
+  await f.advance(50_000);
+  assert.equal(f.raw, null); assert.deepEqual(screen.routes, ['/login']);
+  assert.deepEqual(screen.router.stack, ['/login']); screen.blur();
+});
+
+for (const platform of ['web', 'ios', 'android']) {
+  test(`${platform}: root, login and logout replace entry history and clear cached credentials`, async () => {
+    const f = fixture(platform), router = createRouter(['/']);
+    const root = await f.restore('index', router);
+    assert.deepEqual(router.stack, ['/login']); root.blur();
+    const login = f.screen('login', router);
+    assert.match(login.text(), /Welcome back/);
+    assert.ok(login.nodes().some(node => node.type === 'link' && node.props.href === '/signup'), 'Login retains the existing signup link');
+    assert.match(login.text(), /Create an account/);
+    f.handleRequest = async url => url.endsWith('/api/auth/logout') ? response(204) : response(200, { user: f.user, session: f.saved() });
+    login.fill(); await login.button('Log in').onPress();
+    assert.deepEqual(router.stack, ['/dashboard']);
+    assert.equal(login.field('Password').value, ''); login.blur();
+    const dashboard = await f.restore('dashboard', router);
+    await dashboard.button('Log out').onPress(); await flush(); dashboard.blur();
+    assert.deepEqual(router.stack, ['/']);
+    const returnedRoot = await f.restore('index', router);
+    assert.deepEqual(router.stack, ['/login']);
+    router.back(); assert.deepEqual(router.stack, ['/login'], 'Back must not return to the redundant root entry');
+    login.render();
+    assert.equal(login.field('Email').value, ''); assert.equal(login.field('Password').value, '');
+    assert.equal(f.raw, null); returnedRoot.blur();
   });
 }
 
@@ -448,7 +505,7 @@ test('Profile return and Workouts Home tab reuse Dashboard without duplicate ent
   dashboard.blur();
   assert.doesNotMatch(dashboard.text(), /verified@example.com|Welcome back/);
   const profile = await f.restore('profile', router);
-  profile.button('Dashboard').onPress();
+  profile.tab('Home').onPress();
   assert.deepEqual(router.stack, ['/dashboard']);
   profile.blur();
   dashboard.render(); dashboard.focus(); await flush();
@@ -469,7 +526,7 @@ for (const file of ['profile', 'workouts']) {
   test(`Dashboard return supports direct entry to ${file} without a Dashboard in the stack`, async () => {
     const f = fixture(); f.raw = JSON.stringify(f.saved());
     const screen = await f.restore(file);
-    (file === 'profile' ? screen.button('Dashboard') : screen.tab('Home')).onPress();
+    screen.tab('Home').onPress();
     assert.deepEqual(screen.router.stack, ['/dashboard']);
     screen.router.back();
     assert.deepEqual(screen.router.stack, ['/dashboard']);
@@ -708,13 +765,14 @@ test('A blurred logout cancels another screen verification before its late succe
 });
 
 for (const rejected of ['expired', 'revoked']) {
-  test(`Home shows public actions after rejecting a ${rejected} saved session`, async () => {
+  test(`Root replaces a rejected ${rejected} saved session with Login`, async () => {
     const f = fixture();
     f.raw = JSON.stringify({ ...f.saved(), ...(rejected === 'expired' ? { expires_at: 1 } : {}) });
     f.handleRequest = async () => response(401);
     const screen = await f.restore('index');
-    assert.equal(f.raw, null); assert.deepEqual(screen.routes, []);
-    screen.button('Log in'); screen.button('Create an account');
+    assert.equal(f.raw, null); assert.deepEqual(screen.routes, ['/login']);
+    assert.deepEqual(screen.router.stack, ['/login']);
+    assert.doesNotMatch(screen.text(), /Train, eat|Create an account/);
     assert.equal(f.requests.filter(r => r.url.endsWith('/api/auth/me')).length, rejected === 'revoked' ? 1 : 0);
     screen.blur();
   });
