@@ -144,10 +144,16 @@ export default function BudgetScreen() {
           <Text style={styles.body}>A clearer view of what your food really costs.</Text>
         </View><View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} /></View></View>
         <View style={styles.rouletteEntry}>
+          <View style={styles.shrink}><Text style={styles.smallTitle}>Need to track your BMR?</Text>
+            <Text style={styles.caption}>Try the BMR calculator to calculate your daily calorie needs.</Text></View>
+          <Button title="BMR Calculator" variant="secondary" disabled={loggingOut || budget.saving} onPress={() => router.push('/bmrcalculator')} />
+        </View>
+        <View style={styles.rouletteEntry}>
           <View style={styles.shrink}><Text style={styles.smallTitle}>A little room for a reward?</Text>
             <Text style={styles.caption}>Try Treat Roulette with your current week&apos;s balance. Get an estimated treat suggestion or choose to save.</Text></View>
           <Button title="Spin Your Savings" variant="secondary" disabled={loggingOut || budget.saving} onPress={() => router.push('/treat-roulette')} />
         </View>
+        
         <View style={[styles.weekCard, wide && styles.weekCardWide]}>
           <View style={styles.weekTitle}><Text style={styles.kicker}>{week === thisWeek ? 'CURRENT WEEK' : week === shiftDate(thisWeek, -7) ? 'PREVIOUS WEEK' : week < thisWeek ? 'PAST WEEK' : 'FUTURE WEEK'}</Text>
             <Text style={styles.weekRange}>{displayDate(week)} – {displayDate(shiftDate(week, 6)!)}</Text><Text style={styles.caption}>Monday to Sunday</Text></View>

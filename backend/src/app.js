@@ -10,7 +10,7 @@ import foodLogsRouter from "./routes/foodLogs.js";
 import foodPurchasesRouter from "./routes/foodPurchases.js";
 import authRouter from "./routes/auth.js";
 import profileRouter from "./routes/profile.js";
-
+import chatRouter from "./routes/aichat.js";
 
 // Create the Express application
 const app = express();
@@ -48,6 +48,9 @@ app.use("/api/profile", profileRouter);
 app.use("/api/foods", foodsRouter);
 app.use("/api/food-logs", foodLogsRouter);
 app.use("/api/food-purchases", foodPurchasesRouter);
+
+//AI chat route
+app.use("/api/chat", chatRouter);
 
 // JSON parsing happens before the router. Avoid leaking parser diagnostics from
 // auth, profile, food and purchase requests, which may contain sensitive request data.

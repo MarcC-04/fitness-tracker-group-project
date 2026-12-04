@@ -1,4 +1,5 @@
-import { Tabs } from 'expo-router';
+import { Pressable, Text } from 'react-native';
+import { Tabs, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
@@ -8,6 +9,28 @@ type IconName = keyof typeof Ionicons.glyphMap;
 function tabIcon(name: IconName) {
   return ({ color, size }: { color: ColorValue; size: number }) => (
     <Ionicons name={name} color={color as string} size={size} />
+  );
+}
+
+function gregButton() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Open Greg the GetFitGetRich AI Fitness Support ChatBot"
+      onPress={() => router.push('/aisupportbot')}
+      style={({ pressed }) => ({
+        backgroundColor: colors.primary,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 12,
+        marginRight: 12,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <Text style={{ color: colors.primaryText, fontWeight: '700', fontSize: 13 }}>
+        Ask Greg the GetFitGetRich AI Fitness Support ChatBot
+      </Text>
+    </Pressable>
   );
 }
 
@@ -29,7 +52,7 @@ export default function RootLayout() {
       {/* The 5 tabs, in order */}
       <Tabs.Screen
         name="dashboard"
-        options={{ title: 'Home', headerTitle: 'Dashboard', tabBarIcon: tabIcon('home-outline') }}
+        options={{ title: 'Home', headerTitle: 'Dashboard', tabBarIcon: tabIcon('home-outline'), headerRight: gregButton }}
       />
       <Tabs.Screen
         name="workouts"
@@ -52,6 +75,7 @@ export default function RootLayout() {
       <Tabs.Screen name="workout-progress" options={{ title: 'Workout Progress', href: null }} />
       <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
       <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
+      <Tabs.Screen name="aisupportbot" options={{ title: 'Greg the AI Support ChatBot', href: null }} />
 
       {/* Logged-out pages: no tab bar */}
       <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut }} />
