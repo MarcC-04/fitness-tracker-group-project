@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useRouter } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
@@ -9,6 +10,7 @@ import SessionStatus from '../components/SessionStatus';
 import { GOALS, LEVELS, useProfile } from '../hooks/useProfile';
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 1000 && fontScale < 1.4;
   const [focusedOption, setFocusedOption] = useState('');
@@ -57,6 +59,16 @@ export default function ProfileScreen() {
         </View>
         {profile.message ? <Text style={styles.success} accessibilityLiveRegion="polite">{profile.message}</Text> : null}
       </> : null}
+      <View style={styles.tools}>
+        <View style={styles.pageHeading}><IconBadge name="construct-outline" small /><View style={styles.shrink}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Fitness tools</Text>
+          <Text style={styles.subtitle}>Estimate your resting energy needs or ask Greg a fitness question.</Text>
+        </View></View>
+        <View style={styles.toolActions}>
+          <View style={styles.toolAction}><Button title="BMR Calculator" icon="calculator-outline" variant="secondary" onPress={() => router.push('/bmrcalculator')} disabled={loggingOut} /></View>
+          <View style={styles.toolAction}><Button title="AI Fitness Coach" icon="chatbubbles-outline" variant="secondary" onPress={() => router.push('/aisupportbot')} disabled={loggingOut} /></View>
+        </View>
+      </View>
       <View style={styles.footer}><Button title={loggingOut ? 'Logging out...' : 'Log out'} icon="log-out-outline" variant="quiet" onPress={handleLogout} disabled={loggingOut} /></View>
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
     </ScrollView>
@@ -130,6 +142,9 @@ const styles = StyleSheet.create({
   fields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
   field: { flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0 },
   saveBar: { ...surfaces.card, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
+  tools: { ...surfaces.card },
+  toolActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  toolAction: { flexGrow: 1, flexBasis: 240, minWidth: 0 },
   footer: { alignItems: 'flex-start', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   error: { ...typography.body, color: colors.error },
   success: { ...typography.body, color: colors.success },

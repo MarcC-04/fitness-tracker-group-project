@@ -208,6 +208,7 @@ export default function BudgetScreen() {
         </> : null}
         {!wide || !budget.loaded || budget.loading || !budget.summary ? <View style={styles.mobileSavings}><View style={styles.headingCopy}><IconBadge name="gift-outline" small /><View style={styles.shrink}><Text style={styles.smallTitle}>Spin Your Savings</Text><Text style={styles.caption}>Treat ideas for your current week’s balance.</Text></View></View><IconButton title="Spin Your Savings" icon="arrow-forward-outline" onPress={() => router.push('/treat-roulette')} disabled={loggingOut || budget.saving} /></View> : null}
         <View style={styles.footer}><Text style={[styles.caption, styles.shrink]}>Your purchases and budget are private to your account. Purchases and food portions are logged separately.</Text>
+          <Button title="BMR Calculator" icon="calculator-outline" variant="quiet" disabled={loggingOut || budget.saving} onPress={() => router.push('/bmrcalculator')} />
           <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" onPress={handleLogout} disabled={loggingOut} /></View>
         {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
       </ScrollView>

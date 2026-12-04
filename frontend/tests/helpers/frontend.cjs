@@ -76,6 +76,7 @@ function createRouter(initialStack) {
       if (index === -1) stack.splice(stack.length - 1, 1, value);
       else stack.splice(index + 1);
     },
+    canGoBack() { return stack.length > 1; },
     back() { if (stack.length > 1) stack.pop(); },
   };
 }
@@ -93,6 +94,7 @@ function fixture(platform = 'web') {
       const call = { url, ...options };
       f.allRequests.push(call);
       // Existing auth regressions count auth requests; profile traffic has its own log.
+      if (url.endsWith('/api/chat')) return f.handleChatRequest(url, options);
       if (url.endsWith('/api/profile')) {
         f.profileRequests.push(call);
         return f.handleProfileRequest(url, options);
@@ -126,6 +128,7 @@ function fixture(platform = 'web') {
   f.saved = () => ({ access_token: 'synthetic-token', expires_at: f.now / 1000 + 60,
     user: { id: 'cached-id', email: 'cached@example.com' } });
   f.handleRequest = async () => response(200, { user: f.user });
+  f.handleChatRequest = async () => { throw new Error('Configure a mocked coach response.'); };
   f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
   f.handleFoodRequest = async () => { throw new Error('Configure a mocked food response.'); };
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
@@ -222,8 +225,8 @@ function fixture(platform = 'web') {
         return animation;
       } },
       Platform: { OS: platform }, ActivityIndicator: 'spinner', KeyboardAvoidingView: 'keyboard-avoiding', useWindowDimensions: () => f.viewport,
-      Pressable: 'press', ScrollView: 'scroll', Text: 'text', View: 'view', StyleSheet: { create: x => x } };
-    const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link' };
+      Pressable: 'press', TouchableOpacity: 'press', TextInput: 'input', FlatList: ({ data, renderItem }) => data.map(item => renderItem({ item })), ScrollView: 'scroll', Text: 'text', View: 'view', StyleSheet: { create: x => x } };
+    const routing = { useRouter: () => screenRouter, useLocalSearchParams: () => params, useFocusEffect(fn) { focus = fn; }, Link: 'link', Stack: { Screen: () => null } };
     const authentication = load('src/hooks/useAuthenticatedSession.ts', {
       react: hooks, 'react-native': native, 'expo-router': routing, '../lib/session': f.api,
       '../lib/authRequest': authRequest,
@@ -288,7 +291,12 @@ function fixture(platform = 'web') {
     const TreatWheel = load('src/components/TreatWheel.tsx', {
       'react-native': native, '../lib/treatRoulette': treatApi, '../constants/theme': theme,
     }, globals).default;
+    const bmrProfile = load('src/hooks/useBmrProfile.ts', {
+      react: hooks, '../lib/session': f.api,
+    }, globals);
+    const coach = load('src/lib/coach.ts', {}, globals);
     const Screen = load(`src/app/${file}.tsx`, {
+      '../lib/coach': coach, '../hooks/useBmrProfile': bmrProfile,
       '../lib/treatRoulette': treatApi, '../hooks/useTreatBudget': treatBudget,
       '../hooks/useReducedMotion': motion, '../components/TreatWheel': TreatWheel,
       react: hooks, 'react-native': native, 'expo-router': routing,
@@ -308,18 +316,22 @@ function fixture(platform = 'web') {
       '../hooks/useWorkoutProgress': progressHook, '../lib/workoutProgress': progressApi,
       '../components/WorkoutProgressCharts': progressCharts,
     }, globals).default;
-    // Model tab presses from the actual route configuration, as navigation itself is mocked.
+    // Keep navy component adapters and main's actual-route/back-navigation inspection.
     const TestTabs = () => null; TestTabs.Screen = () => null;
     const RootLayout = load('src/app/_layout.tsx', {
-      'react-native': native, 'expo-router': { Tabs: TestTabs },
+      'react-native': native, 'expo-router': { Tabs: TestTabs, router: screenRouter },
       '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': theme,
     }, globals).default;
-    const configuredTabs = () => RootLayout().props.children.filter(node => node?.props?.name && node.props.options?.href !== null);
+    const routeDefinitions = () => RootLayout().props.children.filter(node => node?.props?.name);
+    const configuredTabs = () => routeDefinitions().filter(node => node.props.options?.href !== null);
     driver = {
+      navigatorOptions() { return RootLayout().props; },
+      routeOptions(name) { return routeDefinitions().find(node => node.props.name === name)?.props.options; },
       tabs() { return configuredTabs().map(node => ({ name: node.props.name, title: node.props.options.title })); },
       tab(title) { const tab = configuredTabs().find(node => node.props.options.title === title);
         assert.ok(tab, `Missing tab ${title}`);
         return { disabled: false, onPress: () => screenRouter.navigate('/' + tab.props.name) }; },
+
       routes, router: screenRouter,
       params: () => params,
       setParams(value) { params = value; scheduleRender(); },
