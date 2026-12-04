@@ -7,9 +7,9 @@ import { colors } from '../constants/theme';
 type IconName = keyof typeof Ionicons.glyphMap;
 
 function tabIcon(name: IconName) {
-  return ({ color, size }: { color: ColorValue; size: number }) => (
-    <Ionicons name={name} color={color as string} size={size} />
-  );
+  return function TabIcon({ color, size }: { color: ColorValue; size: number }) {
+    return <Ionicons name={name} color={color as string} size={size} />;
+  };
 }
 
 function gregButton() {
@@ -34,12 +34,21 @@ function gregButton() {
   );
 }
 
+function bmrBackButton() {
+  return <Pressable accessibilityRole="button" accessibilityLabel="Back from BMR Calculator"
+    onPress={() => router.canGoBack() ? router.back() : router.navigate('/profile')}
+    style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}>
+    <Text style={{ color: colors.primary }}>Back</Text>
+  </Pressable>;
+}
+
 // Pages for logged-out users: no tab and no tab bar
 const loggedOut = { href: null, tabBarStyle: { display: 'none' as const } };
 
 export default function RootLayout() {
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerStyle: { backgroundColor: colors.surface },
         headerTintColor: colors.text,
@@ -60,7 +69,7 @@ export default function RootLayout() {
       />
       <Tabs.Screen
         name="budget"
-        options={{ title: 'Food', headerTitle: 'Food budget', tabBarIcon: tabIcon('wallet-outline') }}
+        options={{ title: 'Budget', headerTitle: 'Food budget', tabBarIcon: tabIcon('wallet-outline') }}
       />
       <Tabs.Screen
         name="profile"
@@ -75,6 +84,7 @@ export default function RootLayout() {
       <Tabs.Screen name="workout-progress" options={{ title: 'Workout Progress', href: null }} />
       <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
       <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
+      <Tabs.Screen name="bmrcalculator" options={{ title: 'BMR Calculator', href: null, headerLeft: bmrBackButton }} />
       <Tabs.Screen name="aisupportbot" options={{ title: 'Greg the AI Support ChatBot', href: null }} />
 
       {/* Logged-out pages: no tab bar */}

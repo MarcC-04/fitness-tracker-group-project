@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -11,87 +11,63 @@ import {
   View,
 } from "react-native";
 import { colors } from "../constants/theme";
+import { useAuthenticatedSession } from "../hooks/useAuthenticatedSession";
+import SessionStatus from "../components/SessionStatus";
+import { getSessionGeneration } from "../lib/session";
+import { CoachMessage, CoachRequestError, sendCoachMessage } from "../lib/coach";
 
-type Message = {
-  id: string;
-  role: "user" | "model";
-  text: string;
+type Message = CoachMessage & { id: string; error?: boolean };
+const WELCOME: Message = {
+  id: "welcome", role: "model",
+  text: "Hey! I'm Greg the dedicated GetFitGetRich AI Support ChatBot. I'm here to guide you on your fitness journey, answer your questions, and provide personalized advice. Whether you're looking for workout tips, nutrition guidance, or just some motivation, I'm here to help. Let's get started! What would you like to know or discuss today?",
 };
-
-// Android emulator: http://10.0.2.2:808/api/chat
-// Physical phone on same Wi-Fi: http://<YOUR_COMPUTER_LAN_IP>:808/api/chat
-const API_URL = "http://localhost:3000/api/chat";
+const emptyChat = (owner: string) => ({ owner, messages: [WELCOME], input: "", loading: false });
 
 export default function AiCoachScreen() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome",
-      role: "model",
-      text: "Hey! I'm Greg the dedicated GetFitGetRich AI Support ChatBot. I'm here to guide you on your fitness journey, answer your questions, and provide personalized advice. Whether you're looking for workout tips, nutrition guidance, or just some motivation, I'm here to help. Let's get started! What would you like to know or discuss today?",
-    },
-  ]);
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  // Swap in real state/storage values once the basic connection works
-  const fitnessContext = {
-    goal: "General fitness",
-    weeklyTargetSessions: 4,
-    completedThisWeek: 2,
-  };
+  const { session, checking, sessionError, retrySession, loggingOut } = useAuthenticatedSession();
+  const owner = session ? `${getSessionGeneration()}:${session.user.id}:${session.access_token}` : "";
+  const currentOwner = useRef(owner);
+  const request = useRef<AbortController | null>(null);
+  const sequence = useRef(0);
+  const [chat, setChat] = useState(emptyChat(""));
+  const { messages, input, loading } = chat.owner === owner ? chat : emptyChat(owner);
+  useEffect(() => {
+    currentOwner.current = owner;
+    return () => { request.current?.abort(); request.current = null; };
+  }, [owner]);
 
   const handleSend = async () => {
     const trimmed = input.trim();
-    if (!trimmed || loading) return;
-
-    const userMessage: Message = {
-      id: `${Date.now()}-u`,
-      role: "user",
-      text: trimmed,
-    };
-
-    const nextMessages = [...messages, userMessage];
-    setMessages(nextMessages);
-    setInput("");
-    setLoading(true);
-
+    if (!trimmed || loading || request.current || checking || !session || loggingOut) return;
+    const controller = new AbortController(); request.current = controller;
+    const nextMessages: Message[] = [...messages, { id: `${Date.now()}-${++sequence.current}-u`, role: "user", text: trimmed }];
+    setChat({ owner, messages: nextMessages, input: "", loading: true });
     try {
-      const historyPayload = nextMessages.slice(-10).map(({ role, text }) => ({
-        role,
-        text,
-      }));
-
-      const response = await fetch(API_URL, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    message: trimmed, // added
-    messages: historyPayload,
-    fitnessContext,
-  }),
-});
-      const data = await response.json();
-      if (!response.ok || !data.reply) {
-        throw new Error(data.error || "Request failed");
+      // Keep local welcome/error bubbles out of Gemini's conversation history.
+      const history: CoachMessage[] = [];
+      for (const { role, text } of nextMessages.filter(message => message.id !== "welcome" && !message.error).slice(-10)) {
+        if (!history.length && role === "model") continue;
+        const last = history.at(-1);
+        if (last?.role === role) last.text = last.text.length + text.length + 1 <= 4000 ? `${last.text}\n${text}` : text;
+        else history.push({ role, text });
       }
-
-      setMessages((prev) => [
-        ...prev,
-        { id: `${Date.now()}-m`, role: "model", text: data.reply },
-      ]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}-e`,
-          role: "model",
-          text: "Could not reach the coach. Check your backend connection and try again.",
-        },
-      ]);
+      const reply = await sendCoachMessage(history, session.access_token, controller.signal);
+      if (controller.signal.aborted || currentOwner.current !== owner) return;
+      const message: Message = { id: `${Date.now()}-${++sequence.current}-m`, role: "model", text: reply };
+      setChat(current => current.owner === owner ? { ...current, messages: [...current.messages, message] } : current);
+    } catch (error) {
+      if (controller.signal.aborted || currentOwner.current !== owner) return;
+      if (error instanceof CoachRequestError && error.status === 401) retrySession();
+      const message: Message = { id: `${Date.now()}-${++sequence.current}-e`, role: "model", error: true,
+        text: error instanceof CoachRequestError ? error.message : "The coach request could not be completed. Please try again." };
+      setChat(current => current.owner === owner ? { ...current, messages: [...current.messages, message] } : current);
     } finally {
-      setLoading(false);
+      if (request.current === controller) request.current = null;
+      setChat(current => current.owner === owner ? { ...current, loading: false } : current);
     }
   };
+
+  if (checking || !session) return <SessionStatus error={sessionError} onRetry={retrySession} />;
 
   return (
     <KeyboardAvoidingView
@@ -121,7 +97,10 @@ export default function AiCoachScreen() {
         <TextInput
           style={styles.input}
           value={input}
-          onChangeText={setInput}
+          onChangeText={value => setChat(current => ({ ...(current.owner === owner ? current : emptyChat(owner)), input: value }))}
+          accessibilityLabel="Message to coach"
+          editable={!loggingOut}
+          maxLength={4000}
           placeholder="Ask about workouts or meals..."
           placeholderTextColor="#888"
           returnKeyType="send"
@@ -130,7 +109,9 @@ export default function AiCoachScreen() {
         <TouchableOpacity
           style={styles.sendBtn}
           onPress={handleSend}
-          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
+          disabled={loading || loggingOut}
         >
           <Text style={styles.sendText}>Send</Text>
         </TouchableOpacity>
