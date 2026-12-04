@@ -142,7 +142,7 @@ export default function BudgetScreen() {
           <Text style={styles.kicker}>EAT WELL. SPEND WITH INTENTION.</Text>
           <Text style={styles.title}>Food budget</Text>
           <Text style={styles.body}>A clearer view of what your food really costs.</Text>
-        </View><View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} /></View></View>
+        </View><View style={styles.navigation}><Button title="Food Log" variant="quiet" onPress={() => router.push('/food-log')} disabled={loggingOut || budget.saving} /></View></View>
         <View style={styles.rouletteEntry}>
           <View style={styles.shrink}><Text style={styles.smallTitle}>A little room for a reward?</Text>
             <Text style={styles.caption}>Try Treat Roulette with your current week&apos;s balance. Get an estimated treat suggestion or choose to save.</Text></View>
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 32, fontWeight: '700', marginVertical: 8 },
   body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   caption: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  rouletteEntry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, padding: 18, borderRadius: 14, backgroundColor: '#eaf1e9' },
+  rouletteEntry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, padding: 18, borderRadius: 14, backgroundColor: colors.surfaceMuted },
   weekCard: { borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: 18, gap: 18 },
   weekCardWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekActionsWide: { maxWidth: 560, flex: 1 },
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
   weekRange: { color: colors.text, fontSize: 19, fontWeight: '600', lineHeight: 27 },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
   refreshAction: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center', borderRadius: 6 },
-  refreshPressed: { backgroundColor: '#eaf1e9' },
+  refreshPressed: { backgroundColor: colors.surfaceMuted },
   refreshText: { color: colors.primary, textDecorationLine: 'underline', fontSize: 13, fontWeight: '600' },
   refreshDisabled: { opacity: 0.5 },
   retryAction: { alignSelf: 'flex-start', maxWidth: '100%' },
@@ -227,9 +227,9 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.text, fontSize: 21, fontWeight: '700', lineHeight: 28 },
   smallTitle: { color: colors.text, fontSize: 16, fontWeight: '600', marginBottom: 5 },
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
-  count: { borderRadius: 20, backgroundColor: '#edf3ed', paddingHorizontal: 12, paddingVertical: 7 },
+  count: { borderRadius: 20, backgroundColor: colors.surfaceMuted, paddingHorizontal: 12, paddingVertical: 7 },
   countText: { color: colors.primary, fontSize: 12, fontWeight: '600' },
-  budgetSettings: { borderRadius: 14, padding: 18, backgroundColor: '#eaf1e9', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
+  budgetSettings: { borderRadius: 14, padding: 18, backgroundColor: colors.surfaceMuted, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
   verticalSection: { flexDirection: 'column', alignItems: 'stretch' },
   budgetForm: { width: '100%', maxWidth: 440, gap: 12 },
   purchaseRow: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 18, gap: 14 },
@@ -237,16 +237,16 @@ const styles = StyleSheet.create({
   purchaseTitle: { color: colors.text, fontSize: 16, fontWeight: '600', lineHeight: 23, marginBottom: 5 },
   purchaseAmount: { color: colors.text, fontSize: 19, fontWeight: '700', fontVariant: ['tabular-nums'], flexShrink: 1 },
   empty: { alignItems: 'center', paddingVertical: 30, gap: 12 },
-  emptyMark: { width: 56, height: 56, borderRadius: 18, backgroundColor: '#edf3ed', alignItems: 'center', justifyContent: 'center' },
+  emptyMark: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   emptySymbol: { color: colors.primary, fontSize: 28, fontWeight: '600' },
   emptyTitle: { color: colors.text, fontSize: 19, fontWeight: '600', textAlign: 'center' },
   emptyBody: { color: colors.muted, fontSize: 14, lineHeight: 22, textAlign: 'center', maxWidth: 360 },
   tip: { padding: 14, borderRadius: 10, backgroundColor: colors.background, gap: 5, marginTop: 4 },
   tipTitle: { color: colors.primary, fontSize: 13, fontWeight: '600' },
   notice: { color: colors.primary, fontSize: 13, lineHeight: 20 },
-  deleteBox: { backgroundColor: '#fff1ed', borderRadius: 10, padding: 14, gap: 12 },
+  deleteBox: { backgroundColor: colors.errorSurface, borderRadius: 10, padding: 14, gap: 12 },
   deleteTitle: { color: colors.error, fontSize: 15, fontWeight: '600', lineHeight: 22 },
-  errorBox: { padding: 16, borderRadius: 12, borderWidth: 1, borderColor: '#e8c7c1', backgroundColor: '#fff1ed', gap: 12 },
+  errorBox: { padding: 16, borderRadius: 12, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.errorSurface, gap: 12 },
   error: { color: colors.error, fontSize: 14, lineHeight: 21 },
   success: { color: colors.success, fontSize: 14, lineHeight: 21 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 20 },

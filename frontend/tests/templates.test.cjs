@@ -80,7 +80,7 @@ test('Templates open within Workouts, load privately on demand and show targets'
   assert.match(screen.text(), /Target set 1: 10 reps at 40 kg/);
   assert.match(screen.text(), /Target set 2: 8 reps at 45 kg/);
   screen.button('Close templates').onPress();
-  assert.equal(screen.buttons().some(b => b.title === 'View template (Push Day)'), false);
+  assert.equal(screen.buttons().some(b => (b.accessibilityLabel ?? b.title) === 'View template (Push Day)'), false);
   screen.blur();
 });
 

@@ -368,7 +368,7 @@ for (const platform of ['web', 'ios']) {
   test(`${platform}: a reopened Dashboard displays only verified identity`, async () => {
     const f = fixture(platform); f.raw = JSON.stringify(f.saved());
     const screen = await f.restore('dashboard');
-    assert.match(screen.text(), /Your dashboard/);
+    assert.match(screen.text(), /Welcome back/);
     assert.match(screen.text(), /verified@example.com/);
     assert.doesNotMatch(screen.text(), /cached@example.com/);
     assert.equal(f.requests[0].headers.Authorization, 'Bearer synthetic-token');
@@ -439,26 +439,26 @@ test('Home storage outage retries without showing public login first', async () 
   assert.deepEqual(screen.routes, ['/dashboard']); screen.blur();
 });
 
-test('Dashboard return buttons dismiss Profile and Workouts without duplicate Dashboard entries', async () => {
+test('Profile return and Workouts Home tab reuse Dashboard without duplicate entries', async () => {
   const f = fixture(); f.raw = JSON.stringify(f.saved());
   const router = createRouter(['/dashboard']);
   const dashboard = await f.restore('dashboard', router);
   dashboard.button('Profile').onPress();
   assert.deepEqual(router.stack, ['/dashboard', '/profile']);
   dashboard.blur();
-  assert.doesNotMatch(dashboard.text(), /Logged in|Your dashboard/);
+  assert.doesNotMatch(dashboard.text(), /verified@example.com|Welcome back/);
   const profile = await f.restore('profile', router);
   profile.button('Dashboard').onPress();
   assert.deepEqual(router.stack, ['/dashboard']);
   profile.blur();
   dashboard.render(); dashboard.focus(); await flush();
-  dashboard.button('Workouts').onPress();
+  dashboard.button('Open workouts').onPress();
   assert.deepEqual(router.stack, ['/dashboard', '/workouts']);
   dashboard.blur();
   const workouts = await f.restore('workouts', router);
   assert.match(workouts.text(), /Recent workouts/);
   assert.equal(f.requests.every(r => r.url.endsWith('/api/auth/me')), true);
-  workouts.button('Back to Dashboard').onPress();
+  workouts.tab('Home').onPress();
   assert.deepEqual(router.stack, ['/dashboard']);
   router.back();
   assert.deepEqual(router.stack, ['/dashboard']);
@@ -469,7 +469,7 @@ for (const file of ['profile', 'workouts']) {
   test(`Dashboard return supports direct entry to ${file} without a Dashboard in the stack`, async () => {
     const f = fixture(); f.raw = JSON.stringify(f.saved());
     const screen = await f.restore(file);
-    screen.button(file === 'profile' ? 'Dashboard' : 'Back to Dashboard').onPress();
+    (file === 'profile' ? screen.button('Dashboard') : screen.tab('Home')).onPress();
     assert.deepEqual(screen.router.stack, ['/dashboard']);
     screen.router.back();
     assert.deepEqual(screen.router.stack, ['/dashboard']);
@@ -489,7 +489,7 @@ for (const logoutFrom of ['dashboard', 'profile']) {
     current.blur();
     dashboard.render(); dashboard.focus(); await flush();
     assert.deepEqual(dashboard.routes, logoutFrom === 'dashboard' ? ['/', '/login'] : ['/login']);
-    assert.doesNotMatch(dashboard.text(), /Logged in|Your dashboard/);
+    assert.doesNotMatch(dashboard.text(), /verified@example.com|Welcome back/);
     dashboard.blur();
     const direct = await f.restore('profile');
     assert.deepEqual(direct.routes, ['/login']); assert.doesNotMatch(direct.text(), /Your fitness profile/);

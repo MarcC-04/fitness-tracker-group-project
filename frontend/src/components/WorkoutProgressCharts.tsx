@@ -20,7 +20,7 @@ export function WeeklyActivityChart({ weeks, width, fontScale }: {
         <View style={styles.barTrack}>
           <View testID={'activity-bar-' + week.start} style={[styles.bar, {
             height: Math.max(2, week.count / maximum * 160),
-            backgroundColor: week.current ? colors.primary : week.count ? '#8fb3a0' : colors.border,
+            backgroundColor: week.current ? colors.primary : week.count ? colors.accent : colors.border,
           }]} />
         </View>
         <Text style={[styles.weekLabel, week.current && styles.currentText]}>{shortDate(week.start).replace(' ', '\n')}</Text>
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0, minWidth: 0 },
   weekPlot: { flexDirection: 'row', paddingTop: 2, paddingBottom: 8 },
   weekGrid: { position: 'absolute', left: 0, right: 0, top: 26, height: 160 },
-  gridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#e4e9e4' },
+  gridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: colors.border },
   weekColumn: { flex: 1, minWidth: 0, alignItems: 'center' },
   barValue: { height: 24, color: colors.muted, fontSize: 12, fontWeight: '700' },
   barTrack: { height: 160, width: '100%', alignItems: 'center', justifyContent: 'flex-end' },

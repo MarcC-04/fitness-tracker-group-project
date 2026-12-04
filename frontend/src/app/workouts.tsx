@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import SessionStatus from '../components/SessionStatus';
 import WorkoutTemplates from '../components/WorkoutTemplates';
-import { colors } from '../constants/theme';
+import IconBadge from '../components/IconBadge';
+import { colors, radii, spacing, surfaces, typography } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useWorkouts } from '../hooks/useWorkouts';
 import { isPositiveInteger, MAX_WORKOUT_INTEGER, nextSetValues, WorkoutExercise, WorkoutSet } from '../lib/workouts';
@@ -18,10 +19,14 @@ type Draft = { owner: string; exercise: string; sets: Record<string, { reps: str
   confirmRemoval: boolean };
 const EMPTY_DRAFT: Draft = { owner: '', exercise: '', sets: {}, error: '', edit: null,
   showTemplates: false, templateName: '', templateError: '', deleteTemplateId: null, confirmRemoval: false };
-const formatDate = (value: string) => new Date(value).toLocaleString();
+const formatDate = (value: string) => new Date(value).toLocaleString('en-IE', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
 
 export default function WorkoutsScreen() {
   const router = useRouter();
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width >= 1000 && fontScale < 1.4;
   const params = useLocalSearchParams<{ workoutId?: string | string[] }>();
   const workoutId = Array.isArray(params.workoutId) ? 'invalid' : params.workoutId || undefined;
   const { session, checking, sessionError, retrySession, loggingOut, handleLogout, logoutError } = useAuthenticatedSession();
@@ -175,46 +180,94 @@ export default function WorkoutsScreen() {
 
   if (checking || !session) return <SessionStatus error={sessionError} onRetry={retrySession} />;
 
+  // Group ongoing sessions first; keep the API order within each group.
+  const history = [...api.workouts.filter(item => !item.completed_at), ...api.workouts.filter(item => item.completed_at)];
+
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={88}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
-      <Text style={styles.title}>{workoutId ? 'Your workout' : 'Recent workouts'}</Text>
-      <Button title="Back to Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={api.saving || loggingOut || editing} />
-      {workoutId ? <Button title="Workout history" variant="secondary" onPress={() => router.replace('/workouts')} disabled={api.saving || loggingOut || editing} /> : null}
-      {api.loading ? <Text style={styles.subtitle}>Loading workouts...</Text> : null}
-      {api.saving ? <Text style={styles.subtitle}>Saving workout...</Text> : null}
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.container, !wide && styles.narrow]}>
+      <View style={[styles.hero, wide && styles.heroWide]}>
+        <View style={styles.heroHeading}>
+          <IconBadge name="barbell-outline" inverse />
+          <View style={styles.heroCopy}>
+            <Text style={styles.eyebrow}>YOUR TRAINING</Text>
+            <Text accessibilityRole="header" style={styles.title}>{workoutId ? 'Your workout' : 'Workouts'}</Text>
+            <Text style={styles.heroBody}>{workoutId ? 'Record your sets. Make each session count.' : 'Start a session or pick up where you left off.'}</Text>
+          </View>
+        </View>
+        <View style={[styles.heroActions, wide && styles.heroActionsWide]}>
+          {workoutId ? <Button title="Workout history" icon="arrow-back-outline" tone="inverse" variant="secondary"
+            onPress={() => router.replace('/workouts')} disabled={api.saving || loggingOut || editing} /> :
+            <Button title="Start workout" icon="play" tone="inverse" onPress={start} disabled={disabled} />}
+        </View>
+      </View>
+      {api.loading ? <Text style={styles.subtitle} accessibilityLiveRegion="polite">Loading workouts...</Text> : null}
+      {api.saving ? <Text style={styles.subtitle} accessibilityLiveRegion="polite">Saving workout...</Text> : null}
       {api.error ? <Text style={styles.error} accessibilityRole="alert">{api.error}</Text> : null}
       {api.message ? <Text style={styles.success} accessibilityLiveRegion="polite">{api.message}</Text> : null}
       {form.error ? <Text style={styles.error} accessibilityRole="alert">{form.error}</Text> : null}
-      <Button title={workoutId ? 'Reload workout' : 'Refresh history'} variant="secondary" onPress={api.reload} disabled={api.loading || api.saving || loggingOut} />
-      <Button title="Saved templates" variant="secondary" onPress={openTemplates}
-        disabled={!api.loaded || api.loading || api.saving || api.templatesLoading || editing || loggingOut} />
-      {form.showTemplates ? <WorkoutTemplates api={api} disabled={disabled || editing}
+      {workoutId ? <View style={styles.toolbar}>
+        <Button title="Reload workout" icon="refresh-outline" variant="quiet" onPress={api.reload} disabled={api.loading || api.saving || loggingOut} />
+        <Button title="Saved templates" icon="layers-outline" variant="secondary" onPress={openTemplates}
+          disabled={!api.loaded || api.loading || api.saving || api.templatesLoading || editing || loggingOut} />
+        <Button title="Workout Progress" icon="stats-chart-outline" variant="quiet" disabled={loggingOut || api.saving || editing}
+          onPress={() => router.push('/workout-progress')} />
+      </View> : null}
+      {form.showTemplates ? <View style={styles.card}><WorkoutTemplates api={api} disabled={disabled || editing}
         refreshDisabled={api.loading || api.saving || api.templatesLoading || editing || loggingOut}
         confirmation={form.deleteTemplateId} onStart={startTemplate}
         onDelete={id => update(previous => ({ ...previous, deleteTemplateId: id }))}
         onConfirm={deleteTemplate} onKeep={() => update(previous => ({ ...previous, deleteTemplateId: null }))}
-        onClose={() => update(previous => ({ ...previous, showTemplates: false, deleteTemplateId: null }))} /> : null}
+        onClose={() => update(previous => ({ ...previous, showTemplates: false, deleteTemplateId: null }))} /></View> : null}
 
-      {!workoutId ? (
-        <>
-          <Text style={styles.subtitle}>Showing up to 50 recent sessions. Older sessions may not appear here.</Text>
-          <Button title="Start workout" onPress={start} disabled={disabled} />
-          {api.loaded && api.workouts.length === 0 ? <Text style={styles.subtitle}>No workouts yet. Start your first session when you are ready.</Text> : null}
-          {api.workouts.map(item => (
-            <View key={item.id} style={styles.card}>
-              <Text style={styles.cardTitle}>{formatDate(item.started_at)}</Text>
-              <Text style={styles.subtitle}>{item.completed_at ? 'Completed' : 'Ongoing'}</Text>
-              <Button title={item.completed_at ? 'View details' : 'Resume workout'} variant="secondary"
-                onPress={() => router.replace({ pathname: '/workouts', params: { workoutId: item.id } })}
-                disabled={api.saving || loggingOut} />
+      {!workoutId ? <View testID={wide ? 'workouts-wide' : 'workouts-stacked'} style={[styles.historyLayout, wide && styles.historyLayoutWide]}>
+        <View style={[styles.card, styles.historyMain]}>
+          <View style={styles.listHeading}>
+            <View style={styles.sectionHeading}>
+              <IconBadge name="calendar-outline" />
+              <Text accessibilityRole="header" style={[styles.cardTitle, styles.shrink]}>Recent workouts</Text>
             </View>
-          ))}
-        </>
-      ) : workout ? (
-        <>
-          <Text style={styles.subtitle}>Started: {formatDate(workout.started_at)}</Text>
-          <Text style={styles.cardTitle}>{workout.completed_at ? `Completed: ${formatDate(workout.completed_at)}` : 'Ongoing workout'}</Text>
+            <Button title="Refresh history" icon="refresh-outline" variant="quiet" onPress={api.reload} disabled={api.loading || api.saving || loggingOut} />
+          </View>
+          {api.loaded && api.workouts.length === 0 ? <View style={styles.empty}>
+            <IconBadge name="barbell-outline" />
+            <Text style={styles.cardTitle}>No workouts yet</Text>
+            <Text style={styles.subtitle}>Start your first session when you are ready.</Text>
+          </View> : null}
+          {history.map(item => <View key={item.id} testID={`workout-row-${item.id}`} style={[styles.historyRow, !item.completed_at && styles.ongoingRow]}>
+            <View style={styles.rowSummary}>
+              <IconBadge name="barbell-outline" small />
+              <View style={styles.rowCopy}>
+                <Text style={styles.rowDate}>{formatDate(item.started_at)}</Text>
+                <View style={styles.statusRow}>
+                  <Text style={[styles.status, !item.completed_at && styles.statusOngoing]}>{item.completed_at ? 'Completed' : 'Ongoing'}</Text>
+                </View>
+              </View>
+            </View>
+            <View style={styles.rowAction}>
+              <Button title={item.completed_at ? 'View details' : 'Resume'} accessibilityLabel={item.completed_at ? 'View details' : 'Resume workout'} variant={item.completed_at ? 'secondary' : 'primary'}
+                icon={item.completed_at ? 'arrow-forward-outline' : 'play-outline'}
+                onPress={() => router.replace({ pathname: '/workouts', params: { workoutId: item.id } })} disabled={api.saving || loggingOut} />
+            </View>
+          </View>)}
+          <Text style={styles.hint}>Showing up to 50 recent sessions. Older sessions may not appear here.</Text>
+        </View>
+        <View style={[styles.card, wide && styles.toolsSidebar]}>
+          <View style={styles.sectionHeading}>
+            <IconBadge name="layers-outline" />
+            <Text accessibilityRole="header" style={[styles.cardTitle, styles.shrink]}>Training tools</Text>
+          </View>
+          <Text style={styles.subtitle}>Reuse a saved routine or look back at your progress.</Text>
+          <Button title="Saved templates" icon="layers-outline" variant="secondary" onPress={openTemplates}
+            disabled={!api.loaded || api.loading || api.saving || api.templatesLoading || editing || loggingOut} />
+          <Button title="Workout Progress" icon="stats-chart-outline" variant="quiet" onPress={() => router.push('/workout-progress')} disabled={loggingOut || api.saving} />
+        </View>
+      </View> : workout ? <View testID={wide ? 'workout-detail-wide' : 'workout-detail-stacked'} style={[styles.detailLayout, wide && styles.detailLayoutWide]}>
+        <View style={styles.detailMain}>
+          <View style={styles.sessionMeta}>
+            <Text style={styles.subtitle}>Started: {formatDate(workout.started_at)}</Text>
+            <Text style={styles.cardTitle}>{workout.completed_at ? `Completed: ${formatDate(workout.completed_at)}` : 'Ongoing workout'}</Text>
+          </View>
           {missingEdit ? <View style={styles.editor}>
             <Text style={styles.error} accessibilityRole="alert">This entry is no longer available. Cancel this edit to continue.</Text>
             <Button title="Cancel edit" variant="secondary" onPress={cancelEdit} disabled={api.saving || loggingOut} />
@@ -241,7 +294,7 @@ export default function WorkoutsScreen() {
                     <Button title="Save exercise name" onPress={saveEdit} disabled={disabled} />
                     <Button title="Cancel edit" variant="secondary" onPress={cancelEdit} disabled={api.saving || loggingOut} />
                   </View>
-                ) : <Button title={`Edit exercise (${exercise.exercise_order}. ${exercise.exercise_name})`} variant="secondary"
+                ) : <Button title="Edit exercise" accessibilityLabel={`Edit exercise (${exercise.exercise_order}. ${exercise.exercise_name})`} variant="quiet"
                   onPress={() => beginExerciseEdit(exercise)} disabled={disabled || editing} />}
                 {exercise.workout_sets.length === 0 ? <Text style={styles.subtitle}>No sets recorded yet.</Text> : null}
                 {exercise.workout_sets.map(set => (
@@ -257,8 +310,8 @@ export default function WorkoutsScreen() {
                         <Button title="Save set changes" onPress={saveEdit} disabled={disabled} />
                         <Button title="Cancel edit" variant="secondary" onPress={cancelEdit} disabled={api.saving || loggingOut} />
                       </View>
-                    ) : <Button title={`Edit set ${set.set_number} (${exercise.exercise_order}. ${exercise.exercise_name})`}
-                      variant="secondary" onPress={() => beginSetEdit(exercise.id, set)} disabled={disabled || editing} />}
+                    ) : <Button title="Edit set" accessibilityLabel={`Edit set ${set.set_number} (${exercise.exercise_order}. ${exercise.exercise_name})`}
+                      variant="quiet" onPress={() => beginSetEdit(exercise.id, set)} disabled={disabled || editing} />}
                   </View>
                 ))}
                 {!workout.completed_at ? (
@@ -270,7 +323,7 @@ export default function WorkoutsScreen() {
                       value={values.weight} onChangeText={value => changeSet(exercise.id, 'weight', value)}
                       keyboardType="decimal-pad" editable={!disabled && !editing} />
                     <Text style={styles.hint}>Enter 0 kg for an unweighted set.</Text>
-                    <Button title={`Save set (${exercise.exercise_order}. ${exercise.exercise_name})`} onPress={() => addSet(exercise.id)} disabled={disabled || editing} />
+                    <Button title="Save set" accessibilityLabel={`Save set (${exercise.exercise_order}. ${exercise.exercise_name})`} onPress={() => addSet(exercise.id)} disabled={disabled || editing} />
                   </>
                 ) : null}
               </View>
@@ -284,12 +337,15 @@ export default function WorkoutsScreen() {
                 onChangeText={value => update(previous => ({ ...previous, exercise: value, error: '' }))}
                 autoCapitalize="none" editable={!disabled && !editing} />
               <Button title="Add exercise" onPress={addExercise} disabled={disabled || editing} />
-              <Button title="Complete workout" variant="secondary" onPress={() => api.mutate({ kind: 'complete' })} disabled={disabled || editing} />
             </View>
           ) : <Text style={styles.subtitle}>You can still edit this completed workout. Its completion time stays unchanged.</Text>}
+          {!workout.completed_at ? <Button title="Complete workout" icon="checkmark-circle-outline"
+            onPress={() => api.mutate({ kind: 'complete' })} disabled={disabled || editing} /> : null}
+        </View>
+        <View style={[styles.detailSidebar, wide && styles.detailSidebarWide]}>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Save as template</Text>
-            <Text style={styles.hint}>Reuse this workout's exercises and target sets next time.</Text>
+            <Text style={styles.hint}>Reuse this workout&apos;s exercises and target sets next time.</Text>
             <TextField label="Template name" value={form.templateName} error={form.templateError} maxLength={100}
               editable={!disabled && !editing} onChangeText={templateName => update(previous => ({ ...previous, templateName, templateError: '' }))} />
             <Button title="Save template" onPress={saveTemplate} disabled={disabled || editing || !workout.workout_exercises.length} />
@@ -307,11 +363,11 @@ export default function WorkoutsScreen() {
             </> : <Button title={workout.completed_at ? 'Delete workout' : 'Cancel workout'} variant="secondary"
               onPress={() => update(previous => ({ ...previous, confirmRemoval: true }))} disabled={disabled || editing} />}
           </View>
-        </>
-      ) : null}
-
-      <View style={styles.divider} />
-      <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="secondary" onPress={handleLogout} disabled={loggingOut} />
+        </View>
+      </View> : null}
+      <View style={styles.footer}>
+        <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" onPress={handleLogout} disabled={loggingOut} />
+      </View>
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
     </ScrollView>
     </KeyboardAvoidingView>
@@ -320,15 +376,48 @@ export default function WorkoutsScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  container: { padding: 24, gap: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  title: { fontSize: 26, fontWeight: '700', color: colors.text },
-  subtitle: { fontSize: 15, lineHeight: 21, color: colors.muted },
-  card: { padding: 16, gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.surface },
-  cardTitle: { fontSize: 17, fontWeight: '600', color: colors.text },
-  hint: { fontSize: 13, lineHeight: 19, color: colors.muted },
-  set: { gap: 8, paddingTop: 8, borderTopWidth: 1, borderColor: colors.border },
-  editor: { gap: 10, padding: 12, borderRadius: 8, backgroundColor: colors.background },
-  divider: { height: 1, backgroundColor: colors.border },
-  error: { fontSize: 15, color: colors.error },
-  success: { fontSize: 15, color: colors.success },
+  container: { ...surfaces.page },
+  narrow: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
+  hero: { ...surfaces.hero },
+  heroWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg, flexShrink: 1, minWidth: 0 },
+  heroCopy: { gap: spacing.sm, flexShrink: 1, minWidth: 0 },
+  eyebrow: { ...typography.eyebrow, color: colors.onDarkMuted },
+  title: { ...typography.title, color: colors.onDark },
+  heroBody: { ...typography.body, color: colors.onDarkMuted, maxWidth: 480 },
+  heroActions: { gap: spacing.sm },
+  heroActionsWide: { width: 230, flexShrink: 1 },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  historyLayout: { gap: spacing.xl },
+  historyLayoutWide: { flexDirection: 'row-reverse', alignItems: 'flex-start' },
+  historyMain: { flex: 1 },
+  toolsSidebar: { width: 290 },
+  card: { ...surfaces.card },
+  cardTitle: { ...typography.section, color: colors.text },
+  subtitle: { ...typography.body, color: colors.muted },
+  hint: { ...typography.caption, color: colors.muted },
+  listHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 1 },
+  shrink: { flexShrink: 1, minWidth: 0 },
+  historyRow: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.control, padding: spacing.lg, gap: spacing.lg, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  ongoingRow: { backgroundColor: colors.surfaceMuted, borderColor: colors.softBorder },
+  rowSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexGrow: 1, flexBasis: 320, flexShrink: 1, minWidth: 0 },
+  rowCopy: { flex: 1, minWidth: 0, gap: spacing.sm },
+  rowDate: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text },
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  status: { color: colors.success, backgroundColor: colors.successSurface, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radii.pill, fontSize: 11, lineHeight: 16, fontWeight: '600' },
+  statusOngoing: { color: colors.primary, backgroundColor: colors.surface },
+  rowAction: { flexGrow: 1, flexBasis: 150, maxWidth: 210 },
+  empty: { alignItems: 'center', paddingVertical: spacing.xxl, gap: spacing.md },
+  detailLayout: { gap: spacing.xl },
+  detailLayoutWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  detailMain: { flex: 1, minWidth: 0, gap: spacing.lg },
+  detailSidebar: { gap: spacing.lg, minWidth: 0 },
+  detailSidebarWide: { width: 320 },
+  sessionMeta: { ...surfaces.card, backgroundColor: colors.surfaceMuted },
+  set: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1, borderColor: colors.border },
+  editor: { width: '100%', gap: spacing.md, padding: spacing.lg, borderRadius: radii.control, backgroundColor: colors.surfaceMuted },
+  footer: { alignItems: 'flex-start', borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.md },
+  error: { ...typography.body, color: colors.error },
+  success: { ...typography.body, color: colors.success },
 });

@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, type TextInput, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Button from '../components/Button';
 import TextField from '../components/TextField';
 import SessionStatus from '../components/SessionStatus';
-import { colors } from '../constants/theme';
+import { colors, radii, spacing, typography } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useFoodLog } from '../hooks/useFoodLog';
 import { getSessionGeneration } from '../lib/session';
@@ -22,8 +22,15 @@ const MACROS = [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat']] as c
 export default function FoodLogScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ date?: string | string[] }>();
-  const { width } = useWindowDimensions();
-  const wide = width >= 860;
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width >= 860 && fontScale < 1.4;
+  const scrollRef = useRef<ScrollView>(null);
+  const inputRef = useRef<TextInput>(null);
+  const amountRef = useRef<TextInput>(null);
+  const focusSearchAfterChange = useRef(false);
+  const contentY = useRef(0);
+  const formY = useRef(0);
+  const [focusedAction, setFocusedAction] = useState('');
   const today = localToday();
   const day = typeof params.date === 'string' && isDateOnly(params.date) ? params.date : today;
   const previous = shiftDate(day, -1), next = shiftDate(day, 1);
@@ -37,6 +44,12 @@ export default function FoodLogScreen() {
   const [confirming, setConfirming] = useState<{ owner: string; id: string | number | null }>({ owner: '', id: null });
   const disabled = !log.loaded || log.loading || log.saving || log.needsReload || loggingOut;
   const selected = log.foods.find(item => item.id === form.foodId) ?? null;
+  useEffect(() => {
+    if (form.mode === 'pick' && !selected && focusSearchAfterChange.current) {
+      inputRef.current?.focus();
+      focusSearchAfterChange.current = false;
+    }
+  }, [form.mode, selected]);
   const matches = matchingFoods(log.foods, form.search);
   const totals = dayTotals(log.entries);
   const selectDay = (value: string) => router.replace({ pathname: '/food-log', params: { date: value } });
@@ -45,6 +58,11 @@ export default function FoodLogScreen() {
     const errors = { ...form.errors };
     for (const key of cleared) delete errors[key];
     setDraft({ ...form, ...changes, errors });
+  }
+  function addFood() {
+    scrollRef.current?.scrollTo({ y: contentY.current + formY.current, animated: false });
+    if (form.mode === 'pick' && selected) amountRef.current?.focus();
+    else inputRef.current?.focus();
   }
   function choose(item: Food) { update({ foodId: item.id, search: item.name }, ['food']); }
   // Imports finish later; apply to the latest draft so grams typed meanwhile survive.
@@ -87,37 +105,44 @@ export default function FoodLogScreen() {
   const preview = parseGrams(form.grams);
   const previewFood = form.mode === 'pick' ? selected : null;
   const addForm = (
-    <View testID="food-log-form" style={[styles.card, wide && styles.formColumn]}>
-      <Text style={styles.kicker}>{day === today ? 'WHAT DID YOU EAT?' : `ADDING TO ${displayDate(day).toUpperCase()}`}</Text>
-      <Text style={styles.sectionTitle}>Log food</Text>
+    <View key="form" testID="food-log-form" onLayout={event => { formY.current = event.nativeEvent.layout.y; }} style={[styles.card, wide && styles.formColumn]}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Add food</Text>
       <View style={styles.tabs}>
         {(['pick', 'create'] as const).map(mode => (
           <Pressable key={mode} accessibilityRole="tab" accessibilityState={{ selected: form.mode === mode, disabled }}
             disabled={disabled} onPress={() => update({ mode }, ['food', 'name', 'calories', 'protein', 'carbs', 'fat'])}
-            style={[styles.tab, form.mode === mode && styles.tabActive]}>
+            onFocus={() => setFocusedAction(mode)} onBlur={() => setFocusedAction('')}
+            style={[styles.tab, form.mode === mode && styles.tabActive, focusedAction === mode && styles.focused]}>
             <Text style={[styles.tabText, form.mode === mode && styles.tabTextActive]}>{mode === 'pick' ? 'Choose a food' : 'New food'}</Text>
           </Pressable>
         ))}
       </View>
       {form.mode === 'pick' ? <>
-        <TextField label="Search foods" placeholder="e.g. oats" value={form.search} editable={!disabled}
-          onChangeText={search => update({ search, foodId: null }, ['food'])} error={form.errors.food} autoCorrect={false} />
+        {selected ? <View style={styles.selectedFood}>
+          <Text style={styles.caption}>Selected food · per 100 g</Text>
+          <Text style={styles.entryTitle}>{selected.name}</Text>
+          <Text style={styles.caption}>{formatAmount(selected.calories)} kcal · P {formatAmount(selected.protein)} g · C {formatAmount(selected.carbs)} g · F {formatAmount(selected.fat)} g</Text>
+          <View style={styles.rowAction}><Button title="Change food" variant="quiet" disabled={disabled}
+            onPress={() => { focusSearchAfterChange.current = true; update({ foodId: null, search: '' }, ['food']); log.clearOnline(); }} /></View>
+        </View> : <TextField inputRef={inputRef} label="Search foods" placeholder="e.g. oats" value={form.search} editable={!disabled}
+          onChangeText={search => update({ search, foodId: null }, ['food'])} error={form.errors.food} autoCorrect={false} />}
         {selected ? null : <View style={styles.matches}>
           <Text style={styles.smallHeading}>Saved foods</Text>
           {matches.length === 0 ? <Text style={styles.caption}>
             {log.foods.length === 0 ? 'No foods saved yet. Create one with “New food”.' : 'No saved foods match.'}
           </Text> : matches.map(item => (
             <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Choose ${item.name}`} disabled={disabled}
-              onPress={() => choose(item)} style={({ pressed }) => [styles.match, pressed && styles.pressed]}>
+              onFocus={() => setFocusedAction(`saved-${item.id}`)} onBlur={() => setFocusedAction('')}
+              onPress={() => choose(item)} style={({ pressed }) => [styles.match, pressed && styles.pressed, focusedAction === `saved-${item.id}` && styles.focused]}>
               <Text style={styles.matchName}>{item.name}</Text>
-              <Text style={styles.caption}>{formatAmount(item.calories)} kcal · P {formatAmount(item.protein)} · C {formatAmount(item.carbs)} · F {formatAmount(item.fat)} per 100 g</Text>
+              <Text style={styles.caption}>{formatAmount(item.calories)} kcal · P {formatAmount(item.protein)} g · C {formatAmount(item.carbs)} g · F {formatAmount(item.fat)} g per 100 g</Text>
             </Pressable>
           ))}
           <View style={styles.online}>
-            <Text style={styles.smallHeading}>Open Food Facts</Text>
+            <Text style={styles.sourceLabel}>Online catalogue · Open Food Facts</Text>
             {log.online.searching ? <View style={styles.resultHeading}>
               <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Searching Open Food Facts" />
-              <Text style={styles.caption} accessibilityLiveRegion="polite">Searching Open Food Facts...</Text>
+              <Text style={styles.caption} accessibilityLiveRegion="polite">Searching...</Text>
             </View> : null}
             {!onlineSearchReady(form.search) ? <Text style={styles.caption}>
               Type at least 3 characters to search more foods.</Text> : null}
@@ -128,9 +153,7 @@ export default function FoodLogScreen() {
             </> : null}
             {/* A failed search has no results; a failed import keeps them so another can be tried. */}
             {log.online.query && !log.online.searching && (log.online.results.length > 0 || !log.online.error) ? <>
-              <Text style={styles.smallHeading}>{log.online.results.length
-                ? `Open Food Facts results for “${log.online.query}”`
-                : `No products with full nutrition found for “${log.online.query}”.`}</Text>
+              {!log.online.results.length ? <Text style={styles.caption}>{`No products with full nutrition found for “${log.online.query}”.`}</Text> : null}
               {log.online.results.map(result => {
                 const importing = log.online.importing === result.barcode;
                 const details = resultDetails(result);
@@ -139,7 +162,8 @@ export default function FoodLogScreen() {
                   accessibilityState={{ disabled: !!log.online.importing || loggingOut, busy: importing }}
                   disabled={!!log.online.importing || loggingOut}
                   onPress={() => void log.importOnline(result, chooseImported)}
-                  style={({ pressed }) => [styles.match, pressed && styles.pressed]}>
+                  onFocus={() => setFocusedAction(result.barcode)} onBlur={() => setFocusedAction('')}
+                  style={({ pressed }) => [styles.match, pressed && styles.pressed, focusedAction === result.barcode && styles.focused]}>
                   <View style={styles.resultHeading}>
                     <Text style={[styles.matchName, styles.shrink]}>{result.name}</Text>
                     {importing ? <Text style={styles.badge}>Adding...</Text> : result.food_id ? <Text style={styles.badge}>Saved</Text> : null}
@@ -148,24 +172,24 @@ export default function FoodLogScreen() {
                 </Pressable>;
               })}
               {log.online.results.length ? <Text style={styles.caption}>
-                Nutrition comes from Open Food Facts, a crowd-sourced database. Check it against the label if it looks off.</Text> : null}
+                Crowd-sourced nutrition. Check against the label.</Text> : null}
             </> : null}
           </View>
         </View>}
       </> : <>
-        <TextField label="Food name" placeholder="e.g. Greek yoghurt" value={form.newFood.name} maxLength={200}
+        <TextField inputRef={inputRef} label="Food name" placeholder="e.g. Greek yoghurt" value={form.newFood.name} maxLength={200}
           editable={!disabled} onChangeText={value => changeNewFood('name', value)} error={form.errors.name} />
-        <Text style={styles.caption}>Nutrition per 100 g, as printed on most labels.</Text>
+        <Text style={styles.caption}>All nutrition fields are required, per 100 g. Enter 0 when a nutrient is zero.</Text>
         <View style={styles.macroGrid}>
           {([['calories', 'Calories (kcal)'], ...MACROS.map(([key, label]) => [key, `${label} (g)`])] as [keyof Nutrition, string][]).map(([key, label]) => (
             <View key={key} style={styles.macroField}>
-              <TextField label={label} placeholder="0" value={form.newFood[key]} keyboardType="decimal-pad"
+              <TextField label={label} placeholder="Required" value={form.newFood[key]} keyboardType="decimal-pad"
                 editable={!disabled} onChangeText={value => changeNewFood(key, value)} error={form.errors[key]} />
             </View>
           ))}
         </View>
       </>}
-      <TextField label="Amount (g)" placeholder="e.g. 150" value={form.grams} keyboardType="decimal-pad" editable={!disabled}
+      <TextField inputRef={amountRef} label="Amount (g)" placeholder="e.g. 150" value={form.grams} keyboardType="decimal-pad" editable={!disabled}
         onChangeText={grams => update({ grams }, ['grams'])} error={form.errors.grams} />
       {previewFood && preview !== null ? <Text style={styles.notice}>
         {preview} g of {previewFood.name} ≈ {formatAmount(scaled(previewFood, preview).calories)} kcal
@@ -175,11 +199,12 @@ export default function FoodLogScreen() {
   );
 
   const entryList = (
-    <View testID="food-log-entries" style={[styles.card, wide && styles.listColumn]}>
+    <View key="entries" testID="food-log-entries" style={[styles.card, wide && styles.listColumn]}>
       <View style={styles.sectionHeading}>
-        <Text style={[styles.sectionTitle, styles.shrink]}>{day === today ? "Today's food" : 'Food eaten'}</Text>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, styles.shrink]}>{day === today ? "Today's food" : 'Food eaten'}</Text>
         <View style={styles.count}><Text style={styles.countText}>{log.entries.length} {log.entries.length === 1 ? 'entry' : 'entries'}</Text></View>
       </View>
+      {!wide && log.entries.length > 0 ? <Button title="Add food" variant="secondary" disabled={disabled} onPress={addFood} /> : null}
       {log.entries.length === 0 ? <View style={styles.empty}>
         <Text style={styles.emptyTitle}>Nothing logged yet</Text>
         <Text style={styles.emptyBody}>Add what you eat to see your calories and macros for the day.</Text>
@@ -202,7 +227,7 @@ export default function FoodLogScreen() {
                 onPress={() => { if (!disabled) void log.remove(item.id, () => setConfirming({ owner: '', id: null })); }} /></View>
             </View>
           </View> : <View style={styles.rowAction}>
-            <Button title="Remove" variant="secondary" disabled={disabled} onPress={() => setConfirming({ owner: log.owner, id: item.id })} />
+            <Button title="Remove" accessibilityLabel={`Remove ${item.food.name}`} variant="quiet" disabled={disabled} onPress={() => setConfirming({ owner: log.owner, id: item.id })} />
           </View>}
         </View>;
       })}
@@ -211,24 +236,17 @@ export default function FoodLogScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={88}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.container, width < 500 && styles.narrow]}>
-        <View style={styles.pageHeading}>
-          <View style={styles.shrink}>
-            <Text style={styles.kicker}>FUEL THE WORK.</Text>
-            <Text style={styles.title}>Food log</Text>
-            <Text style={styles.body}>Track what you eat and see your calories and macros add up.</Text>
-          </View>
-          <View style={styles.navigation}><Button title="Dashboard" variant="secondary" onPress={() => router.navigate('/dashboard')} disabled={loggingOut} /></View>
-        </View>
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.container, width < 500 && styles.narrow]}>
+        <Text accessibilityRole="header" style={styles.pageTitle}>Food log</Text>
         <View style={[styles.dayCard, wide && styles.dayCardWide]}>
           <View style={styles.shrink}>
             <Text style={styles.kicker}>{day === today ? 'TODAY' : day === shiftDate(today, -1) ? 'YESTERDAY' : day < today ? 'PAST DAY' : 'FUTURE DAY'}</Text>
             <Text style={styles.dayTitle}>{displayDate(day)}</Text>
           </View>
           <View style={[styles.actions, wide && styles.dayActionsWide]}>
-            <View style={styles.action}><Button title="Previous day" variant="secondary" disabled={log.saving || loggingOut || !previous} onPress={() => previous && selectDay(previous)} /></View>
-            <View style={styles.action}><Button title="Next day" variant="secondary" disabled={log.saving || loggingOut || !next} onPress={() => next && selectDay(next)} /></View>
-            {day !== today ? <View style={styles.action}><Button title="Today" variant="secondary" disabled={log.saving || loggingOut} onPress={() => selectDay(today)} /></View> : null}
+            <View style={styles.action}><Button title="Previous day" variant="quiet" disabled={log.saving || loggingOut || !previous} onPress={() => previous && selectDay(previous)} /></View>
+            <View style={styles.action}><Button title="Next day" variant="quiet" disabled={log.saving || loggingOut || !next} onPress={() => next && selectDay(next)} /></View>
+            {day !== today ? <View style={styles.action}><Button title="Today" variant="quiet" disabled={log.saving || loggingOut} onPress={() => selectDay(today)} /></View> : null}
           </View>
         </View>
 
@@ -254,14 +272,14 @@ export default function FoodLogScreen() {
               ))}
             </View>
           </View>
-          <View style={[styles.content, wide && styles.columns]}>
-            {wide ? <>{entryList}{addForm}</> : <>{addForm}{entryList}</>}
+          <View onLayout={event => { contentY.current = event.nativeEvent.layout.y; }} style={[styles.content, wide && styles.columns]}>
+            {wide || log.entries.length > 0 ? [entryList, addForm] : [addForm, entryList]}
           </View>
         </> : null}
 
         <View style={styles.footer}>
           <Text style={[styles.caption, styles.shrink]}>Your food log is private to your account. Foods you create are shared with everyone.</Text>
-          <View style={styles.navigation}><Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="secondary" onPress={handleLogout} disabled={loggingOut} /></View>
+          <View style={styles.navigation}><Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" onPress={handleLogout} disabled={loggingOut} /></View>
         </View>
         {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
       </ScrollView>
@@ -270,53 +288,55 @@ export default function FoodLogScreen() {
 }
 
 const styles = StyleSheet.create({
+  pageTitle: { ...typography.title, color: colors.text },
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { padding: 28, paddingBottom: 48, gap: 22, width: '100%', maxWidth: 1440, alignSelf: 'center' },
-  narrow: { padding: 16, paddingBottom: 32, gap: 14 },
-  pageHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
+  container: { padding: spacing.xxl, paddingBottom: 40, gap: spacing.xl, width: '100%', maxWidth: 1280, alignSelf: 'center' },
+  narrow: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
   shrink: { flex: 1, minWidth: 0 },
   navigation: { minWidth: 140, maxWidth: '100%' },
   kicker: { color: colors.primary, fontSize: 11, letterSpacing: 1.1, fontWeight: '700', lineHeight: 17 },
-  title: { color: colors.text, fontSize: 32, fontWeight: '700', marginVertical: 8 },
-  body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
-  caption: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  dayCard: { borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: 18, gap: 18 },
+  body: { ...typography.body, color: colors.muted },
+  caption: { ...typography.caption, color: colors.muted },
+  dayCard: { gap: spacing.sm },
   dayCardWide: { flexDirection: 'row', alignItems: 'center' },
   dayActionsWide: { maxWidth: 560, flex: 1 },
   dayTitle: { color: colors.text, fontSize: 19, fontWeight: '600', lineHeight: 27 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   action: { flexGrow: 1, flexBasis: 120, minWidth: 0 },
-  rowAction: { alignSelf: 'flex-start', minWidth: 120 },
+  rowAction: { alignSelf: 'flex-start', maxWidth: '100%' },
   retryAction: { alignSelf: 'flex-start', maxWidth: '100%' },
   loading: { padding: 24, borderRadius: 14, backgroundColor: colors.surface },
-  totals: { borderRadius: 16, padding: 20, backgroundColor: '#eaf1e9', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 20 },
+  totals: { borderRadius: radii.card, padding: spacing.lg, backgroundColor: colors.surfaceMuted, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 20 },
   calorieTotal: { minWidth: 140 },
   calorieNumber: { color: colors.primary, fontSize: 40, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  macroTotals: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 12, minWidth: 220 },
-  macroTotal: { flexGrow: 1, flexBasis: 80, padding: 12, borderRadius: 12, backgroundColor: colors.surface },
+  macroTotals: { flexGrow: 1, flexShrink: 1, flexBasis: 320, maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, minWidth: 0 },
+  macroTotal: { flexGrow: 1, flexBasis: 64, paddingVertical: spacing.sm },
   macroNumber: { color: colors.text, fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
   content: { gap: 20, alignItems: 'stretch' },
   columns: { flexDirection: 'row', alignItems: 'flex-start' },
-  card: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 16, minWidth: 0 },
+  card: { backgroundColor: colors.surface, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.lg, minWidth: 0 },
   listColumn: { flex: 1 },
   formColumn: { flexGrow: 1, flexShrink: 1, flexBasis: 360, maxWidth: 440 },
-  sectionTitle: { color: colors.text, fontSize: 21, fontWeight: '700', lineHeight: 28 },
+  sectionTitle: { ...typography.section, color: colors.text },
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
-  count: { borderRadius: 20, backgroundColor: '#edf3ed', paddingHorizontal: 12, paddingVertical: 7 },
+  count: { borderRadius: 20, backgroundColor: colors.surfaceMuted, paddingHorizontal: 12, paddingVertical: 7 },
   countText: { color: colors.primary, fontSize: 12, fontWeight: '600' },
   tabs: { flexDirection: 'row', borderRadius: 10, backgroundColor: colors.background, padding: 4, gap: 4 },
-  tab: { flex: 1, minHeight: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, minHeight: 44, borderWidth: 1, borderColor: 'transparent', padding: spacing.sm, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   tabActive: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   tabText: { color: colors.muted, fontSize: 14, fontWeight: '600' },
   tabTextActive: { color: colors.primary },
-  matches: { gap: 6 },
-  match: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, gap: 3, minHeight: 44 },
-  pressed: { backgroundColor: '#eaf1e9' },
+  matches: { gap: spacing.xs },
+  match: { padding: spacing.sm, borderRadius: radii.control, borderWidth: 1, borderColor: 'transparent', borderBottomColor: colors.border, gap: spacing.xs, minHeight: 44 },
+  pressed: { backgroundColor: colors.surfaceMuted },
   matchName: { color: colors.text, fontSize: 15, fontWeight: '600' },
   online: { gap: 8, marginTop: 6 },
+  focused: { borderColor: colors.text },
+  selectedFood: { padding: spacing.md, borderRadius: radii.control, borderWidth: 1, borderColor: colors.softBorder, backgroundColor: colors.surfaceMuted, gap: spacing.xs },
+  sourceLabel: { ...typography.caption, color: colors.muted },
   smallHeading: { color: colors.text, fontSize: 14, fontWeight: '600', marginTop: 4 },
   resultHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  badge: { color: colors.primary, fontSize: 12, fontWeight: '600', backgroundColor: '#edf3ed', borderRadius: 10,
+  badge: { color: colors.primary, fontSize: 12, fontWeight: '600', backgroundColor: colors.surfaceMuted, borderRadius: 10,
     paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   macroGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   macroField: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
@@ -328,9 +348,9 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingVertical: 30, gap: 10 },
   emptyTitle: { color: colors.text, fontSize: 19, fontWeight: '600', textAlign: 'center' },
   emptyBody: { color: colors.muted, fontSize: 14, lineHeight: 22, textAlign: 'center', maxWidth: 360 },
-  deleteBox: { backgroundColor: '#fff1ed', borderRadius: 10, padding: 14, gap: 12 },
+  deleteBox: { backgroundColor: colors.errorSurface, borderRadius: 10, padding: 14, gap: 12 },
   deleteTitle: { color: colors.error, fontSize: 15, fontWeight: '600', lineHeight: 22 },
-  errorBox: { padding: 16, borderRadius: 12, borderWidth: 1, borderColor: '#e8c7c1', backgroundColor: '#fff1ed', gap: 12 },
+  errorBox: { padding: 16, borderRadius: 12, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.errorSurface, gap: 12 },
   error: { color: colors.error, fontSize: 14, lineHeight: 21 },
   success: { color: colors.success, fontSize: 14, lineHeight: 21 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 20 },
