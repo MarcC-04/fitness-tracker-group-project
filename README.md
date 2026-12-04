@@ -29,21 +29,33 @@ Keep the secret key exclusively on the backend. Automated tests need no real key
 See [backend authentication](backend/AUTH.md) for login/logout endpoints, response
 formats, session behaviour and frontend/registration integration.
 
-## Configure Gemini for the backend 
+## Configure Gemini for the backend
 
-Install the Google Gemini SDK from the backend directory:
+The existing backend dependencies already include `@google/genai`; `npm ci` installs it.
+Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey).
+Add it only to your ignored `backend/.env`, preserving your existing Supabase settings:
 
-```sh****
-cd backend
-npm install @google/genai
+```dotenv
+GEMINI_API_KEY=replace_with_your_actual_key
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-Obtain an API key from Google AI Studio.
+`GEMINI_MODEL` is optional and defaults to Marc's original model above. The SDK's
+alternative `GOOGLE_API_KEY` is also supported and takes precedence if both are set.
+Never add either key to frontend environment variables, source, logs or Git.
+Restart the backend from its `backend` directory after editing `.env`.
+Without a usable key, the coach returns `503 COACH_NOT_CONFIGURED`; other backend
+features still work. Provider credential/model, quota, timeout and unavailable-service
+errors have separate safe error codes. Raw provider diagnostics are not exposed.
+No live Gemini responses are required by the automated tests.
 
-Add the following setting to backend/.env:
-
-GEMINI_API_KEY=your_gemini_api_key
-
+The coach uses authenticated `POST /api/chat` with the signed-in user's bearer token,
+`{ messages: [{ role: "user", text: "hello" }] }`, and a `{ reply }` response.
+It uses the same `EXPO_PUBLIC_API_URL` as the rest of the app. For an Android emulator
+use `http://10.0.2.2:3000`; for a physical phone use the backend computer's reachable
+LAN address. Browser origins must also match `CORS_ALLOWED_ORIGINS` below.
+After setting a valid key, sign in and send a short fitness question to verify the
+live integration. Missing-key and mocked-provider tests do not verify a real key.
 
 ## Configure the frontend API URL
 

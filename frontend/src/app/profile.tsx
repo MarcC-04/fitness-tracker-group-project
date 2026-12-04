@@ -45,6 +45,8 @@ export default function ProfileScreen() {
         </>
       ) : null}
 
+      <Button title="BMR Calculator" variant="secondary" onPress={() => router.push('/bmrcalculator')} disabled={loggingOut} />
+
       <View style={styles.divider} />
 
       <Button
