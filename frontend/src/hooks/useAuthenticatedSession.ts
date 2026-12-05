@@ -7,7 +7,7 @@ import { authRequest, AuthRequestTimeoutError } from '../lib/authRequest';
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 // Keep the existing Profile lifecycle shared by every protected screen.
-// Public entry waits for restoration, then shows Home or replaces it with Dashboard.
+// Public entry waits for verification, then replaces itself with Login or Dashboard.
 export function useAuthenticatedSession(publicEntry = false) {
   const router = useRouter();
   const logoutScope = useRef(0);
@@ -67,8 +67,7 @@ export function useAuthenticatedSession(publicEntry = false) {
         void checkSession();
         return;
       }
-      if (publicEntry) setChecking(false);
-      else router.replace('/login');
+      router.replace('/login');
     }
 
     function scheduleExpiry(saved: Session, generation: number) {

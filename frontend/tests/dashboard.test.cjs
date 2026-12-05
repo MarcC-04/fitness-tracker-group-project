@@ -83,7 +83,7 @@ for (const fields of [
   assert.match(screen.text(), /Your first workout is waiting/);
   assert.match(screen.text(), /No completed workouts/);
   assert.equal(screen.nodes().filter(n => n.props?.accessibilityLabel === 'View latest completed workout').length, 0);
-  screen.button('Start workout'); screen.button('Profile'); screen.blur();
+  screen.button('Open workouts'); screen.button('Profile'); screen.blur();
 });
 
 test('Workout summary uses completion dates, latest completion, newest ongoing and recent starts', async () => {
@@ -209,7 +209,7 @@ test('A failed logout preserves the overview and disables all actions while pend
   const f = setup(); const screen = await f.restore('dashboard'); const pending = deferred();
   f.handleRequest = () => pending.promise;
   const result = screen.button('Log out').onPress(); await settle();
-  for (const title of ['Profile', 'Food Budget', 'Workouts', 'Start workout', 'View latest completed workout']) {
+  for (const title of ['Profile', 'Food Budget', 'Food Log', 'Open workouts', 'View latest completed workout']) {
     assert.equal(screen.button(title).disabled, true);
   }
   pending.resolve(response(503)); await result; await settle();
@@ -230,7 +230,7 @@ test('A timed-out section offers retry while other summaries remain available', 
 
 test('Quick navigation and recent sessions use Expo Router paths without performing writes', async () => {
   const f = setup(); const router = createRouter(['/dashboard']); const screen = await f.restore('dashboard', router);
-  for (const [title, path] of [['Profile', '/profile'], ['Workouts', '/workouts'], ['Food Budget', '/budget'], ['Start workout', '/workouts']]) {
+  for (const [title, path] of [['Profile', '/profile'], ['Workout Progress', '/workout-progress'], ['Food Budget', '/budget'], ['Open workouts', '/workouts']]) {
     screen.button(title).onPress(); assert.equal(screen.routes.at(-1), path);
   }
   const item = screen.nodes().find(n => n.type === 'press' && n.props?.accessibilityLabel?.startsWith('View completed workout started'));
@@ -245,7 +245,7 @@ for (const [width, fontScale, layout] of [[1440, 1, 'wide'], [390, 1, 'stacked']
     const f = setup(); f.viewport = { width, height: 800, fontScale };
     const screen = await f.restore('dashboard');
     assert.ok(screen.nodes().some(n => n.props?.testID === `dashboard-${layout}`));
-    screen.button('Profile'); screen.button('Food Budget'); screen.button('Workouts'); screen.blur();
+    screen.button('Profile'); screen.button('Food Budget'); screen.button('Open workouts'); screen.blur();
   });
 }
 
@@ -293,5 +293,19 @@ for (const offset of ['2026-11-15T23:30:00-08:00', '2026-11-16T00:30:00+13:00'])
       assert.equal(new URL(f.budgetRequests[0].url).searchParams.get('week'), offset.endsWith('-08:00') ? '2026-11-09' : '2026-11-16');
       screen.blur();
     } finally { if (previousTZ === undefined) delete process.env.TZ; else process.env.TZ = previousTZ; }
+  });
+}
+
+for (const complete of [true, false]) {
+  test(`Profile ${complete ? 'details follow' : 'setup precedes'} the weekly summaries`, async () => {
+    const f = setup(); if (!complete) f.profile.goal = null;
+    const screen = await f.restore('dashboard');
+    const sections = screen.nodes().filter(n => n.props?.testID?.startsWith('dashboard-'));
+    assert.deepEqual(sections.map(n => n.props.testID), complete
+      ? ['dashboard-wide', 'dashboard-profile'] : ['dashboard-profile', 'dashboard-wide']);
+    screen.button('Profile'); screen.button('Food Log'); screen.button('Workout Progress');
+    screen.button('Open workouts').onPress(); assert.equal(screen.routes.at(-1), '/workouts');
+    assert.equal(f.workoutRequests.filter(call => call.method !== 'GET').length, 0);
+    screen.blur();
   });
 }

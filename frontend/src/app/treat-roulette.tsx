@@ -5,7 +5,8 @@ import Button from '../components/Button';
 import TextField from '../components/TextField';
 import SessionStatus from '../components/SessionStatus';
 import TreatWheel from '../components/TreatWheel';
-import { colors } from '../constants/theme';
+import IconBadge from '../components/IconBadge';
+import { colors, radii, spacing, surfaces, typography } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useTreatBudget } from '../hooks/useTreatBudget';
 import { useReducedMotion } from '../hooks/useReducedMotion';
@@ -123,10 +124,11 @@ export default function TreatRouletteScreen() {
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={88}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.container, width < 500 && styles.narrow]}>
       <View style={[styles.heading, compact && styles.headingCompact]}>
-        <View style={compact ? styles.headingText : styles.shrink}><Text style={styles.kicker}>A LITTLE ROOM FOR SOMETHING GOOD</Text>
-          <Text style={styles.title} accessibilityRole="header">Spin Your Savings</Text>
-          <Text style={styles.body}>Treat yourself without breaking your budget.</Text></View>
-        <Button title="Food budget" variant="secondary" disabled={loggingOut} onPress={() => router.navigate('/budget')} />
+        <View style={styles.headingCopy}><IconBadge name="gift-outline" inverse /><View style={styles.shrink}>
+          <Text style={[styles.title, compact && styles.titleCompact]} accessibilityRole="header">Spin Your Savings</Text>
+          <Text style={styles.heroBody}>A treat suggestion, within your current weekly balance.</Text>
+        </View></View>
+        <Button title="Food budget" variant="secondary" tone="inverse" disabled={loggingOut} onPress={() => router.navigate('/budget')} />
       </View>
       <View style={styles.toolbar}><Text style={[styles.caption, styles.shrink]}>{displayDate(budget.week)} - {displayDate(shiftDate(budget.week, 6)!)}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Refresh balance" accessibilityState={{ disabled: !!busy }} disabled={!!busy} onPress={refresh}
@@ -151,8 +153,7 @@ export default function TreatRouletteScreen() {
           <Text style={styles.body}>Keep spending on pause. Enjoy a favourite song or a relaxing break instead.</Text></View> : null}
         <View testID={wide ? 'roulette-columns' : 'roulette-stacked'} style={[styles.content, wide && styles.columns]}>
           <View style={[styles.card, styles.wheelPanel, wide && styles.wheelColumn, compact && styles.wheelPanelCompact]}>
-            <View style={styles.wheelHeading}><Text style={styles.kicker}>TREAT ROULETTE</Text>
-              <Text style={styles.wheelTitle} accessibilityRole="header">Fancy a treat?</Text></View>
+            <View style={styles.wheelHeading}><Text style={styles.wheelTitle} accessibilityRole="header">Your wheel</Text></View>
             {money !== null && money > 0 && valid ? <>
               <TreatWheel options={options} size={wheelSize(width)} rotation={rotation} selectedId={selected?.id} highlight={reveal} />
               <Text style={styles.caption}>Affordable treats. The choice is yours.</Text>
@@ -240,44 +241,46 @@ export default function TreatRouletteScreen() {
         </View>
       </> : null}
       <View style={styles.footer}><Text style={[styles.caption, styles.shrink]}>Your weekly balance can change; it is not money permanently saved.</Text>
-        <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="secondary" disabled={loggingOut} onPress={handleLogout} /></View>
+        <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" disabled={loggingOut} onPress={handleLogout} /></View>
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
     </ScrollView>
   </KeyboardAvoidingView>;
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  container: { width: '100%', maxWidth: 1240, alignSelf: 'center', padding: 28, paddingBottom: 40, gap: 18 },
-  narrow: { padding: 16, paddingBottom: 28, gap: 14 },
-  heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
+  container: { ...surfaces.page },
+  narrow: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
+  heading: { ...surfaces.hero, padding: spacing.xl, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   headingCompact: { flexDirection: 'column', alignItems: 'stretch' },
-  headingText: { minWidth: 0 },
+  headingCopy: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  titleCompact: { fontSize: 26, lineHeight: 34 },
+  heroBody: { ...typography.body, color: colors.onDarkMuted },
   shrink: { flex: 1, minWidth: 0 },
-  title: { color: colors.text, fontSize: 32, fontWeight: '700', marginVertical: 6 },
+  title: { ...typography.title, color: colors.onDark },
   kicker: { color: colors.primary, fontSize: 10, letterSpacing: 1.4, fontWeight: '700', lineHeight: 16 },
   body: { color: colors.muted, fontSize: 14, lineHeight: 22 },
   caption: { color: colors.muted, fontSize: 12, lineHeight: 19 },
-  sectionTitle: { color: colors.text, fontSize: 20, fontWeight: '700', lineHeight: 27 },
+  sectionTitle: { ...typography.section, color: colors.text },
   smallTitle: { color: colors.text, fontSize: 15, fontWeight: '600', lineHeight: 22 },
-  notice: { padding: 18, backgroundColor: '#eaf1e9', borderRadius: 14, gap: 8 },
+  notice: { padding: 18, backgroundColor: colors.surfaceMuted, borderRadius: 14, gap: 8 },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metric: { flexGrow: 1, flexBasis: 180, minWidth: 0, borderRadius: 14, padding: 16, gap: 4, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  metric: { flexGrow: 1, flexBasis: 180, minWidth: 0, borderRadius: radii.card, padding: spacing.lg, gap: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   metricsCompact: { flexDirection: 'column', flexWrap: 'nowrap', gap: 0, borderWidth: 1, borderColor: colors.border, borderRadius: 14, overflow: 'hidden' },
   metricCompact: { flexBasis: 'auto', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', borderWidth: 0, borderRadius: 0, padding: 12 },
   metricValueCompact: { fontSize: 20 },
   metricValue: { color: colors.text, fontSize: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  balance: { backgroundColor: '#eaf1e9', borderColor: '#c6d8c8' },
+  balance: { backgroundColor: colors.surfaceMuted, borderColor: colors.softBorder },
   content: { gap: 22, alignItems: 'stretch' },
   columns: { flexDirection: 'row', alignItems: 'flex-start' },
-  card: { padding: 20, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, gap: 12, minWidth: 0 },
-  wheelPanel: { alignItems: 'center', padding: 28, backgroundColor: '#fcfdfb', gap: 12 },
+  card: { ...surfaces.card },
+  wheelPanel: { alignItems: 'center', padding: 28, backgroundColor: colors.inputSurface, gap: 12 },
   wheelPanelCompact: { padding: 14 },
   wheelColumn: { flex: 1, minWidth: 0 },
   wheelHeading: { gap: 5, alignItems: 'center' },
   wheelTitle: { color: colors.text, fontSize: 24, fontWeight: '700', textAlign: 'center', lineHeight: 31 },
   details: { gap: 16, minWidth: 0 },
-  detailsColumn: { width: 340 },
+  detailsColumn: { width: 360 },
   spinActions: { width: '100%', maxWidth: 420, gap: 4 },
   spinButton: { minHeight: 64, paddingVertical: 16, paddingHorizontal: 24, flexDirection: 'row', flexWrap: 'wrap', gap: 10,
     alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.primary },
@@ -291,11 +294,11 @@ const styles = StyleSheet.create({
   focused: { borderColor: colors.text },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.5 },
-  result: { backgroundColor: '#eaf1e9', borderColor: '#c6d8c8', gap: 10 },
+  result: { backgroundColor: colors.surfaceMuted, borderColor: colors.softBorder, gap: 10 },
   resultTitle: { color: colors.primary, fontSize: 27, fontWeight: '700', lineHeight: 34 },
   resultValue: { color: colors.primary, fontSize: 19, fontWeight: '700' },
   purchaseAction: { alignSelf: 'flex-start', paddingHorizontal: 0 },
-  resultPlaceholder: { alignItems: 'center', justifyContent: 'center', paddingVertical: 28, backgroundColor: '#f0f4ed', borderColor: '#dce5d7' },
+  resultPlaceholder: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl, backgroundColor: colors.surfaceMuted, borderColor: colors.softBorder },
   placeholderMark: { color: '#96834d', fontSize: 34 },
   disclosure: { minHeight: 50, paddingVertical: 10, paddingHorizontal: 2, borderRadius: 6, borderWidth: 2, borderColor: 'transparent',
     borderTopColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
@@ -305,11 +308,11 @@ const styles = StyleSheet.create({
   optionsPanel: { padding: 4, gap: 10 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   legendItem: { flexGrow: 1, flexBasis: '46%', minWidth: 0, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, gap: 3 },
-  legendSelected: { borderColor: '#b6c9a8', backgroundColor: '#edf3e6' },
+  legendSelected: { borderColor: colors.softBorder, backgroundColor: colors.surfaceMuted },
   legendName: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   optionName: { color: colors.text, fontSize: 12, fontWeight: '600', lineHeight: 18 },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  errorBox: { padding: 18, gap: 12, borderRadius: 14, backgroundColor: '#fff1ed' },
+  errorBox: { padding: 18, gap: 12, borderRadius: 14, backgroundColor: colors.errorSurface },
   error: { color: colors.error, fontSize: 14, lineHeight: 21 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 18 },
 });

@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Button from './Button';
-import { colors } from '../constants/theme';
+import IconBadge from './IconBadge';
+import { colors, radii, spacing, typography } from '../constants/theme';
 import type { useWorkouts } from '../hooks/useWorkouts';
 
 type Props = {
@@ -13,18 +14,22 @@ type Props = {
 export default function WorkoutTemplates({ api, disabled, refreshDisabled, confirmation, onStart, onDelete, onConfirm, onKeep, onClose }: Props) {
   return (
     <View style={styles.panel}>
-      <Text style={styles.title}>Saved templates</Text>
-      <Text style={styles.body}>Your templates are private to your account and available on mobile and web.</Text>
-      <Button title="Close templates" variant="secondary" onPress={onClose} disabled={refreshDisabled} />
-      <Button title="Refresh templates" variant="secondary" onPress={() => api.browseTemplates()} disabled={refreshDisabled} />
+      <View style={styles.heading}>
+        <View style={styles.headingCopy}><IconBadge name="layers-outline" /><Text accessibilityRole="header" style={styles.title}>Saved templates</Text></View>
+        <View style={styles.actions}>
+          <Button title="Refresh templates" icon="refresh-outline" variant="quiet" onPress={() => api.browseTemplates()} disabled={refreshDisabled} />
+          <Button title="Close templates" icon="close-outline" variant="quiet" onPress={onClose} disabled={refreshDisabled} />
+        </View>
+      </View>
+      <Text style={styles.body}>Your private routines, ready to reuse.</Text>
       {api.templatesLoading ? <Text style={styles.body}>Loading saved templates...</Text> : null}
       {api.templatesLoaded && !api.templatesLoading && !api.templates.length ?
         <Text style={styles.body}>No saved templates yet. Open a workout and choose Save as template.</Text> : null}
-      {api.templates.map(item => (
+      <View style={styles.list}>{api.templates.map(item => (
         <View key={item.id} style={styles.card}>
           <Text style={styles.name}>{item.name}</Text>
           <Text style={styles.body}>Saved {new Date(item.created_at).toLocaleString()}</Text>
-          <Button title={`View template (${item.name})`} variant="secondary"
+          <Button title="View template" accessibilityLabel={`View template (${item.name})`} variant="secondary"
             onPress={() => api.browseTemplates(false, item.id)} disabled={disabled} />
           {api.template?.id === item.id ? api.template.exercises.map(exercise => (
             <View key={exercise.exercise_order} style={styles.exercise}>
@@ -34,7 +39,7 @@ export default function WorkoutTemplates({ api, disabled, refreshDisabled, confi
               )) : <Text style={styles.body}>Add your own sets during the workout.</Text>}
             </View>
           )) : null}
-          <Button title={`Start workout (${item.name})`} onPress={() => onStart(item.id)} disabled={disabled} />
+          <Button title="Start workout" icon="play-outline" accessibilityLabel={`Start workout (${item.name})`} onPress={() => onStart(item.id)} disabled={disabled} />
           {confirmation === item.id ? (
             <View style={styles.confirmation}>
               <Text style={styles.name}>Delete “{item.name}”?</Text>
@@ -42,10 +47,10 @@ export default function WorkoutTemplates({ api, disabled, refreshDisabled, confi
               <Button title="Keep template" variant="secondary" onPress={onKeep} disabled={refreshDisabled} />
               <Button title="Confirm delete template" onPress={onConfirm} disabled={disabled} />
             </View>
-          ) : <Button title={`Delete template (${item.name})`} variant="secondary"
+          ) : <Button title="Delete template" accessibilityLabel={`Delete template (${item.name})`} variant="quiet"
             onPress={() => onDelete(item.id)} disabled={disabled} />}
         </View>
-      ))}
+      ))}</View>
       {api.hasMoreTemplates ? <Button title="Load more templates" variant="secondary"
         onPress={() => api.browseTemplates(true)} disabled={disabled} /> : null}
     </View>
@@ -53,11 +58,15 @@ export default function WorkoutTemplates({ api, disabled, refreshDisabled, confi
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: 12 },
-  title: { color: colors.text, fontSize: 21, fontWeight: '700' },
+  panel: { gap: spacing.lg },
+  heading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
+  headingCopy: { flexDirection: 'row', flexShrink: 1, alignItems: 'center', gap: spacing.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  list: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
+  title: { ...typography.section, color: colors.text, flexShrink: 1 },
   name: { color: colors.text, fontSize: 16, fontWeight: '600' },
   body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
-  card: { gap: 12, padding: 16, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 10 },
+  card: { flexGrow: 1, flexShrink: 1, flexBasis: 280, minWidth: 0, gap: spacing.md, padding: spacing.lg, backgroundColor: colors.inputSurface, borderColor: colors.border, borderWidth: 1, borderRadius: radii.control },
   exercise: { gap: 6, paddingVertical: 8 },
-  confirmation: { gap: 10, padding: 12, backgroundColor: colors.background, borderRadius: 8 },
+  confirmation: { gap: 10, padding: 12, backgroundColor: colors.surfaceMuted, borderRadius: 8 },
 });

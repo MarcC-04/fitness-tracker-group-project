@@ -1,67 +1,66 @@
-import { Pressable, Text } from 'react-native';
 import { Tabs, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { ColorValue } from 'react-native';
+import { Pressable, Text, type ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
 function tabIcon(name: IconName) {
   return function TabIcon({ color, size }: { color: ColorValue; size: number }) {
-    return <Ionicons name={name} color={color as string} size={size} />;
+    return (
+      <Ionicons name={name} color={color as string} size={size} />
+    );
   };
 }
 
-function gregButton() {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Open Greg the GetFitGetRich AI Fitness Support ChatBot"
-      onPress={() => router.push('/aisupportbot')}
-      style={({ pressed }) => ({
-        backgroundColor: colors.primary,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 12,
-        marginRight: 12,
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Text style={{ color: colors.primaryText, fontWeight: '700', fontSize: 13 }}>
-        Ask Greg the GetFitGetRich AI Fitness Support ChatBot
-      </Text>
-    </Pressable>
-  );
+function CoachShortcut() {
+  return <Pressable accessibilityRole="button" accessibilityLabel="Open AI Fitness Coach"
+    onPress={() => router.push('/aisupportbot')}
+    style={({ pressed }) => ({ minWidth: 44, minHeight: 44, marginRight: 8, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+    <Ionicons name="chatbubbles-outline" size={23} color={colors.onDark} />
+  </Pressable>;
 }
 
 function bmrBackButton() {
   return <Pressable accessibilityRole="button" accessibilityLabel="Back from BMR Calculator"
     onPress={() => router.canGoBack() ? router.back() : router.navigate('/profile')}
     style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}>
-    <Text style={{ color: colors.primary }}>Back</Text>
+    <Text style={{ color: colors.onDark }}>Back</Text>
   </Pressable>;
 }
 
 // Pages for logged-out users: no tab and no tab bar
 const loggedOut = { href: null, tabBarStyle: { display: 'none' as const } };
 
+function BrandTitle() {
+  return <Text accessibilityLabel="GetFitGetRich" style={{ color: colors.onDark, fontSize: 26, fontWeight: '700', letterSpacing: -0.5 }}>
+    getfit<Text style={{ color: colors.accent }}>getrich</Text>
+  </Text>;
+}
+
 export default function RootLayout() {
   return (
     <Tabs
       backBehavior="history"
       screenOptions={{
-        headerStyle: { backgroundColor: colors.surface },
-        headerTintColor: colors.text,
+        headerStyle: { backgroundColor: colors.navy },
+        headerTintColor: colors.onDark,
+        headerTitle: BrandTitle,
+        headerTitleAlign: 'left',
+        headerShadowVisible: false,
         sceneStyle: { backgroundColor: colors.background },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+        tabBarLabelStyle: { lineHeight: 16, height: 16 },
+        tabBarActiveTintColor: colors.onDark,
+        tabBarActiveBackgroundColor: colors.navySurface,
+        tabBarItemStyle: { borderRadius: 10, marginHorizontal: 4, marginVertical: 6, minHeight: 44 },
+        tabBarInactiveTintColor: colors.onDarkMuted,
+        tabBarStyle: { backgroundColor: colors.navy, borderTopColor: colors.navySurface, minHeight: 68 },
       }}
     >
       {/* The 5 tabs, in order */}
       <Tabs.Screen
         name="dashboard"
-        options={{ title: 'Home', headerTitle: 'Dashboard', tabBarIcon: tabIcon('home-outline'), headerRight: gregButton }}
+        options={{ title: 'Home', tabBarIcon: tabIcon('home-outline'), headerRight: CoachShortcut }}
       />
       <Tabs.Screen
         name="workouts"
@@ -69,11 +68,11 @@ export default function RootLayout() {
       />
       <Tabs.Screen
         name="budget"
-        options={{ title: 'Budget', headerTitle: 'Food budget', tabBarIcon: tabIcon('wallet-outline') }}
+        options={{ title: 'Budget', tabBarIcon: tabIcon('wallet-outline') }}
       />
       <Tabs.Screen
         name="profile"
-        options={{ title: 'Profile', headerTitle: 'Your profile', tabBarIcon: tabIcon('person-outline') }}
+        options={{ title: 'Profile', tabBarIcon: tabIcon('person-outline') }}
       />
       <Tabs.Screen
         name="info"
@@ -84,13 +83,14 @@ export default function RootLayout() {
       <Tabs.Screen name="workout-progress" options={{ title: 'Workout Progress', href: null }} />
       <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
       <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
+
       <Tabs.Screen name="bmrcalculator" options={{ title: 'BMR Calculator', href: null, headerLeft: bmrBackButton }} />
-      <Tabs.Screen name="aisupportbot" options={{ title: 'Greg the AI Support ChatBot', href: null }} />
+      <Tabs.Screen name="aisupportbot" options={{ title: 'AI Fitness Coach', href: null }} />
 
       {/* Logged-out pages: no tab bar */}
-      <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut }} />
-      <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut }} />
-      <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut }} />
+      <Tabs.Screen name="index" options={{ title: 'Fitness App', ...loggedOut, headerShown: false }} />
+      <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut, headerShown: false }} />
+      <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut, headerShown: false }} />
     </Tabs>
   );
 }

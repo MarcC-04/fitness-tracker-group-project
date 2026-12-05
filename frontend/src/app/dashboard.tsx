@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import Button from '../components/Button';
 import BudgetOverview from '../components/BudgetOverview';
+import IconBadge from '../components/IconBadge';
 import SessionStatus from '../components/SessionStatus';
-import { colors } from '../constants/theme';
+import { colors, radii, spacing, surfaces, typography } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { displayDate, shiftDate } from '../lib/budget';
@@ -12,117 +13,105 @@ import { workoutDate, workoutOverview } from '../lib/dashboard';
 
 export default function DashboardScreen() {
   const router = useRouter();
+  const [focusedWorkout, setFocusedWorkout] = useState('');
   const { session, checking, sessionError, retrySession, logoutError, loggingOut, handleLogout } = useAuthenticatedSession();
   const { profile, budget, workouts, week } = useDashboardData(session, retrySession);
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 900 && fontScale < 1.4;
+  const sidebar = width >= 1200 && fontScale < 1.4;
   const activity = workoutOverview(workouts.workouts, week);
   const openWorkout = (workoutId: string) => router.push({ pathname: '/workouts', params: { workoutId } });
 
   if (checking || !session) return <SessionStatus error={sessionError} onRetry={retrySession} />;
 
+  const profileNeedsAttention = profile.loading || !!profile.error || !profile.data?.goal || !profile.data?.level;
+  const profilePanel = <View testID="dashboard-profile" style={[styles.card, sidebar && !profileNeedsAttention && styles.profileSidebar, profileNeedsAttention && styles.profilePrompt]}>
+    <View style={styles.sectionHeading}>
+      <IconBadge name="person-outline" />
+      <Text accessibilityRole="header" style={[styles.cardTitle, styles.headingCopy]}>{profileNeedsAttention ? 'Complete your fitness profile' : 'Goals & profile'}</Text>
+    </View>
+    {profile.loading ? <Loading label="Loading your profile..." /> : profile.error ?
+      <Recovery message={profile.error} label="Retry loading profile" onRetry={profile.reload} disabled={loggingOut} /> : <View style={styles.profileDetails}>
+        <View style={styles.headingCopy}>
+          <Text style={styles.hint}>Fitness goal</Text>
+          <Text style={styles.goal}>{profile.data?.goal || 'Choose your fitness goal'}</Text>
+        </View>
+        <Text style={styles.body}>{profile.data?.level ? `${profile.data.level} fitness level` : 'Add your fitness level in Profile.'}</Text>
+      </View>}
+    <Text style={styles.hint}>{session.user.email}</Text>
+    <Button title="Profile" icon="person-outline" variant="secondary" onPress={() => router.push('/profile')} disabled={loggingOut} />
+  </View>;
+
   return (
     <ScrollView contentContainerStyle={[styles.container, !wide && styles.containerNarrow]}>
-      <View style={styles.topbar}>
-        <View style={styles.brand}>
-          <View style={styles.brandMark}><SymbolView name={{ ios: 'chart.line.uptrend.xyaxis', android: 'trending_up', web: 'trending_up' }} size={23} tintColor={colors.primaryText} /></View>
-          <Text style={styles.brandName}>GetFitGetRich</Text>
-        </View>
-        <Text style={styles.kicker}>TRAIN WELL. SPEND SMART.</Text>
-      </View>
-
-      <View style={[styles.welcome, wide && styles.welcomeWide]}>
-        <View style={styles.welcomeCopy}>
-          <Text style={styles.eyebrow}>Your dashboard</Text>
+      <View style={[styles.hero, wide && styles.heroWide]}>
+        <View style={styles.heroCopy}>
+          <Text style={styles.eyebrow}>YOUR WEEK, AT A GLANCE</Text>
           <Text accessibilityRole="header" style={[styles.title, !wide && styles.titleNarrow]}>
             {profile.data?.displayName ? `Welcome back, ${profile.data.displayName}.` : 'Welcome back.'}
           </Text>
-          <Text style={styles.subtitle}>Your fitness and food spending, together. Make this week count.</Text>
-          <Text style={styles.account} numberOfLines={2} ellipsizeMode="middle">Logged in as {session.user.email}</Text>
         </View>
-        <View style={[styles.profilePanel, wide && styles.profilePanelWide]}>
-          <View style={styles.sectionHeading}>
-            <SectionIcon kind="profile" />
-            <Text style={styles.cardTitle}>Your focus</Text>
-          </View>
-          {profile.loading ? <Loading label="Loading your profile..." /> : profile.error ?
-            <Recovery message={profile.error} label="Retry loading profile" onRetry={profile.reload} disabled={loggingOut} /> :
-            <>
-              <Text style={styles.goal}>{profile.data?.goal || 'Choose your fitness goal'}</Text>
-              <Text style={styles.body}>{profile.data?.level ? `${profile.data.level} fitness level` : 'Add your fitness level in Profile.'}</Text>
-              {!profile.data?.goal ? <Text style={styles.hint}>A little direction makes it easier to get started.</Text> : null}
-            </>}
-          <Button title="Profile" variant="secondary" onPress={() => router.push('/profile')} disabled={loggingOut} />
+        <View style={styles.heroDate}>
+          <IconBadge name="calendar-outline" inverse small />
+          <Text style={styles.dateText}>{displayDate(week)} – {displayDate(shiftDate(week, 6)!)}</Text>
         </View>
       </View>
+      {profileNeedsAttention ? profilePanel : null}
 
-      <View style={styles.weekHeading}>
-        <View style={styles.welcomeCopy}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>This week at a glance</Text>
-          <Text style={styles.body}>{displayDate(week)} – {displayDate(shiftDate(week, 6)!)}</Text>
-        </View>
-        <Text style={styles.weekBadge}>MON – SUN</Text>
-      </View>
-
-      <View style={[styles.grid, wide && styles.gridWide]} testID={wide ? 'dashboard-wide' : 'dashboard-stacked'}>
-        <View style={[styles.card, wide && styles.column]}>
-          <View style={styles.sectionHeading}>
-            <SectionIcon kind="budget" />
-            <View style={styles.headingCopy}>
-              <Text accessibilityRole="header" style={styles.cardTitle}>Weekly food budget</Text>
-              <Text style={styles.hint}>A clear view of what you actually spend.</Text>
+      <View style={[styles.overview, sidebar && styles.overviewWide]} testID={wide ? 'dashboard-wide' : 'dashboard-stacked'}>
+        <View style={[styles.mainCards, wide && styles.gridWide]}>
+          <View style={[styles.card, wide && styles.column]}>
+            <View style={styles.sectionHeading}>
+              <IconBadge name="wallet-outline" />
+              <Text accessibilityRole="header" style={[styles.cardTitle, styles.headingCopy]}>Food budget</Text>
+            </View>
+            {budget.loading ? <Loading label="Loading your weekly budget..." /> : budget.error ?
+              <Recovery message={budget.error} label="Retry loading budget" onRetry={budget.reload} disabled={loggingOut} /> :
+              budget.data ? <BudgetOverview summary={budget.data} compact /> : null}
+            <View style={styles.cardFooter}>
+              <Button title="Food Log" icon="restaurant-outline" onPress={() => router.push('/food-log')} disabled={loggingOut} />
+              <Button title="Food Budget" variant="quiet" onPress={() => router.push('/budget')} disabled={loggingOut} />
             </View>
           </View>
-          {budget.loading ? <Loading label="Loading your weekly budget..." /> : budget.error ?
-            <Recovery message={budget.error} label="Retry loading budget" onRetry={budget.reload} disabled={loggingOut} /> :
-            budget.data ? <BudgetOverview summary={budget.data} compact /> : null}
-          <View style={styles.cardFooter}>
-            <Text style={styles.hint}>Plan your target, manage food purchases and log what you eat.</Text>
-            <Button title="Food Budget" variant="secondary" onPress={() => router.push('/budget')} disabled={loggingOut} />
-            <Button title="Food Log" variant="secondary" onPress={() => router.push('/food-log')} disabled={loggingOut} />
-          </View>
-        </View>
 
-        <View style={[styles.card, wide && styles.column]}>
-          <View style={styles.sectionHeading}>
-            <SectionIcon kind="workout" />
-            <View style={styles.headingCopy}>
-              <Text accessibilityRole="header" style={styles.cardTitle}>Workout activity</Text>
-              <Text style={styles.hint}>Keep showing up for your goals.</Text>
+          <View style={[styles.card, wide && styles.column]}>
+            <View style={styles.sectionHeading}>
+              <IconBadge name="barbell-outline" />
+              <Text accessibilityRole="header" style={[styles.cardTitle, styles.headingCopy]}>Workout activity</Text>
             </View>
-          </View>
-          {workouts.loading ? <Loading label="Loading your workouts..." /> : workouts.error ?
-            <Recovery message={workouts.error} label="Retry loading workouts" onRetry={workouts.reload} disabled={loggingOut} /> :
-            workouts.loaded ? <>
-              <View style={styles.workoutMetric}>
-                <Text style={styles.metricValue}>{activity.limited ? `${activity.completedThisWeek}+` : activity.completedThisWeek}</Text>
-                <View style={styles.headingCopy}>
-                  <Text style={styles.metricLabel}>Completed this week</Text>
-                  <Text style={styles.hint}>{activity.limited ? 'At least this many in your recent history.' : 'Every completed session is a step forward.'}</Text>
+            {workouts.loading ? <Loading label="Loading your workouts..." /> : workouts.error ?
+              <Recovery message={workouts.error} label="Retry loading workouts" onRetry={workouts.reload} disabled={loggingOut} /> :
+              workouts.loaded ? <>
+                <View style={styles.workoutMetric}>
+                  <Text style={styles.metricValue}>{activity.limited ? `${activity.completedThisWeek}+` : activity.completedThisWeek}</Text>
+                  <View style={styles.headingCopy}>
+                    <Text style={styles.metricLabel}>Completed this week</Text>
+                    {activity.limited ? <Text style={styles.hint}>At least this many in your recent history.</Text> : null}
+                  </View>
                 </View>
-              </View>
-              {activity.latestCompleted ? <Pressable accessibilityRole="button" accessibilityLabel="View latest completed workout"
-                disabled={loggingOut} accessibilityState={{ disabled: loggingOut }}
-                onPress={() => openWorkout(activity.latestCompleted!.id)}
-                style={({ pressed }) => [styles.latest, pressed && styles.pressed]}>
-                <Text style={styles.latestLabel}>Latest completion in recent history</Text>
-                <Text style={styles.latestDate}>{workoutDate(activity.latestCompleted.completed_at!)}</Text>
-                <Text style={styles.inlineLink}>View completed workout →</Text>
-              </Pressable> : <View style={styles.latest}>
-                <Text style={styles.latestDate}>{workouts.workouts.length ? 'Your next finish starts here.' : 'Your first workout is waiting.'}</Text>
-                <Text style={styles.body}>No completed workouts in your recent history. Log a session at your own pace.</Text>
-              </View>}
-              {activity.ongoing ? <Text style={styles.body}>In progress · Started {workoutDate(activity.ongoing.started_at)}</Text> : null}
-              <Button title={activity.ongoing ? 'Resume workout' : 'Start workout'}
+                {activity.latestCompleted ? <Pressable accessibilityRole="button" accessibilityLabel="View latest completed workout"
+                  disabled={loggingOut} accessibilityState={{ disabled: loggingOut }}
+                  onFocus={() => setFocusedWorkout('latest')} onBlur={() => setFocusedWorkout('')}
+                  onPress={() => openWorkout(activity.latestCompleted!.id)}
+                  style={({ pressed }) => [styles.latest, pressed && styles.pressed, focusedWorkout === 'latest' && styles.focused]}>
+                  <Text style={styles.hint}>Latest completion in recent history</Text>
+                  <Text style={styles.latestDate}>{workoutDate(activity.latestCompleted.completed_at!)}</Text>
+                  <Text style={styles.inlineLink}>View completed workout →</Text>
+                </Pressable> : <View style={styles.latest}>
+                  <Text style={styles.latestDate}>{workouts.workouts.length ? 'Your next finish starts here.' : 'Your first workout is waiting.'}</Text>
+                  <Text style={styles.body}>No completed workouts in your recent history. Log a session at your own pace.</Text>
+                </View>}
+                {activity.ongoing ? <Text style={styles.body}>In progress · Started {workoutDate(activity.ongoing.started_at)}</Text> : null}
+              </> : null}
+            <View style={styles.cardFooter}>
+              {workouts.loaded && !workouts.loading && !workouts.error ? <Button title={activity.ongoing ? 'Resume workout' : 'Open workouts'} icon="play-outline"
                 onPress={() => activity.ongoing ? openWorkout(activity.ongoing.id) : router.push('/workouts')}
-                disabled={loggingOut} />
-            </> : null}
-          <View style={styles.cardFooter}>
-            <Text style={styles.hint}>Browse your sessions or start a new workout.</Text>
-            <Button title="Workouts" variant="secondary" onPress={() => router.push('/workouts')} disabled={loggingOut} />
-            <Button title="Workout Progress" variant="secondary" onPress={() => router.push('/workout-progress')} disabled={loggingOut} />
+                disabled={loggingOut} /> : null}
+              <Button title="Workout Progress" variant="quiet" onPress={() => router.push('/workout-progress')} disabled={loggingOut} />
+            </View>
           </View>
         </View>
+        {!profileNeedsAttention ? profilePanel : null}
       </View>
 
       {workouts.loaded && !workouts.loading && !workouts.error && activity.recent.length ? <View style={styles.activitySection}>
@@ -134,7 +123,8 @@ export default function DashboardScreen() {
           {activity.recent.map(item => <Pressable key={item.id} accessibilityRole="button"
             accessibilityLabel={`${item.completed_at ? 'View completed' : 'Resume'} workout started ${workoutDate(item.started_at)}`}
             disabled={loggingOut} accessibilityState={{ disabled: loggingOut }} onPress={() => openWorkout(item.id)}
-            style={({ pressed }) => [styles.recentCard, wide && styles.column, pressed && styles.pressed]}>
+            onFocus={() => setFocusedWorkout(item.id)} onBlur={() => setFocusedWorkout('')}
+            style={({ pressed }) => [styles.recentCard, wide && styles.column, pressed && styles.pressed, focusedWorkout === item.id && styles.focused]}>
             <View style={styles.recentTop}>
               <Text style={[styles.status, !item.completed_at && styles.statusOngoing]}>{item.completed_at ? 'COMPLETED' : 'IN PROGRESS'}</Text>
               <Text style={styles.arrow} accessible={false}>↗</Text>
@@ -144,30 +134,16 @@ export default function DashboardScreen() {
           </Pressable>)}
         </View>
       </View> : null}
-
       {activity.limited && workouts.loaded && !workouts.loading && !workouts.error ?
         <Text style={styles.hint}>Workout history shows up to 50 recent sessions. Older completions and ongoing workouts may be outside this overview.</Text> : null}
       <View style={styles.footer}>
-        <Text style={styles.footerCopy}>Small steps. Stronger habits.</Text>
-        <View style={styles.logout}>
-          <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="secondary" onPress={handleLogout} disabled={loggingOut} />
-        </View>
+        <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" onPress={handleLogout} disabled={loggingOut} />
       </View>
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
     </ScrollView>
   );
 }
 
-function SectionIcon({ kind }: { kind: 'profile' | 'budget' | 'workout' }) {
-  const names = {
-    profile: { ios: 'scope', android: 'target', web: 'target' },
-    budget: { ios: 'creditcard', android: 'account_balance_wallet', web: 'account_balance_wallet' },
-    workout: { ios: 'dumbbell', android: 'fitness_center', web: 'fitness_center' },
-  } as const;
-  return <View style={styles.icon} accessible={false} importantForAccessibility="no-hide-descendants">
-    <SymbolView name={names[kind]} size={22} tintColor={colors.primary} />
-  </View>;
-}
 function Loading({ label }: { label: string }) {
   return <View style={styles.feedback} accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
     <Text style={styles.body}>{label}</Text>
@@ -180,61 +156,54 @@ function Recovery({ message, label, onRetry, disabled }: { message: string; labe
     <Button title={label} variant="secondary" onPress={onRetry} disabled={disabled} />
   </View>;
 }
-
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 1280, alignSelf: 'center', padding: 32, paddingBottom: 40, gap: 28 },
-  containerNarrow: { padding: 18, paddingBottom: 32, gap: 24 },
-  topbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
-  brandMark: { height: 38, width: 38, backgroundColor: colors.primary, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  brandName: { color: colors.primary, fontSize: 20, fontWeight: '800', flexShrink: 1 },
-  kicker: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1.4 },
-  welcome: { gap: 24, padding: 24, backgroundColor: '#eaf0e9', borderRadius: 22, borderWidth: 1, borderColor: '#dae4d8' },
-  welcomeWide: { flexDirection: 'row', alignItems: 'center', padding: 32, gap: 40 },
-  welcomeCopy: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 8 },
-  eyebrow: { color: colors.primary, fontSize: 13, fontWeight: '700', letterSpacing: 0.6 },
-  title: { color: colors.text, fontSize: 38, lineHeight: 46, fontWeight: '800', marginVertical: 4 },
-  titleNarrow: { fontSize: 29, lineHeight: 36 },
-  subtitle: { color: colors.muted, fontSize: 16, lineHeight: 24, maxWidth: 490 },
-  account: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 8 },
-  profilePanel: { backgroundColor: colors.surface, borderRadius: 16, padding: 20, gap: 12, minWidth: 0 },
-  profilePanelWide: { width: 300, flexShrink: 1 },
-  goal: { color: colors.primary, fontSize: 23, lineHeight: 29, fontWeight: '700' },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  headingCopy: { flex: 1, minWidth: 0, gap: 4 },
-  icon: { width: 42, height: 42, borderRadius: 13, backgroundColor: '#eaf0e9', alignItems: 'center', justifyContent: 'center' },
-  weekHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
-  sectionTitle: { fontSize: 21, lineHeight: 28, fontWeight: '700', color: colors.text },
-  weekBadge: { color: colors.primary, backgroundColor: '#eaf0e9', fontSize: 10, fontWeight: '700', letterSpacing: 1, padding: 10, borderRadius: 8 },
-  grid: { gap: 20, alignItems: 'stretch' },
+  container: { ...surfaces.page },
+  containerNarrow: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
+  hero: { ...surfaces.hero, paddingVertical: spacing.xl },
+  heroWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroCopy: { flexShrink: 1, gap: spacing.sm, minWidth: 0 },
+  eyebrow: { ...typography.eyebrow, color: colors.onDarkMuted },
+  title: { ...typography.title, color: colors.onDark },
+  titleNarrow: { fontSize: 27, lineHeight: 35 },
+  heroDate: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 1 },
+  dateText: { ...typography.body, color: colors.onDarkMuted, flexShrink: 1 },
+  overview: { gap: spacing.xl },
+  overviewWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  mainCards: { flex: 1, gap: spacing.xl, minWidth: 0 },
   gridWide: { flexDirection: 'row' },
   column: { flex: 1 },
-  card: { minWidth: 0, padding: 20, borderWidth: 1, borderColor: colors.border, borderRadius: 20, backgroundColor: colors.surface, gap: 20 },
-  cardTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: colors.text },
-  body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  cardFooter: { gap: 12, marginTop: 'auto', paddingTop: 16, borderTopWidth: 1, borderColor: colors.border },
-  workoutMetric: { flexDirection: 'row', alignItems: 'center', gap: 18 },
-  metricValue: { color: colors.primary, fontSize: 52, lineHeight: 62, fontWeight: '800', fontVariant: ['tabular-nums'], flexShrink: 1 },
-  metricLabel: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  latest: { borderRadius: 14, padding: 16, gap: 8, backgroundColor: colors.background },
-  latestLabel: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  latestDate: { color: colors.text, fontSize: 16, fontWeight: '600', lineHeight: 23 },
-  inlineLink: { color: colors.primary, fontSize: 13, fontWeight: '700', lineHeight: 20 },
-  activitySection: { gap: 16 },
-  recentGrid: { gap: 14 },
-  recentCard: { minWidth: 0, backgroundColor: colors.surface, borderRadius: 16, padding: 18, borderWidth: 1, borderColor: colors.border, gap: 10 },
-  recentTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  status: { color: colors.primary, fontSize: 10, fontWeight: '800', letterSpacing: 1, flexShrink: 1 },
-  statusOngoing: { color: '#80511b' },
-  arrow: { color: colors.primary, fontSize: 21 },
-  recentDate: { color: colors.text, fontSize: 16, lineHeight: 23, fontWeight: '600' },
-  pressed: { opacity: 0.65 },
-  feedback: { gap: 14, paddingVertical: 16 },
-  skeleton: { height: 18, borderRadius: 6, backgroundColor: '#eaf0e9' },
+  card: { ...surfaces.card },
+  profileSidebar: { width: 280 },
+  profilePrompt: { backgroundColor: colors.surfaceMuted, borderColor: colors.softBorder },
+  profileDetails: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg, gap: spacing.sm },
+  goal: { fontSize: 22, lineHeight: 30, color: colors.text, fontWeight: '700' },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  headingCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  cardTitle: { ...typography.section, color: colors.text },
+  sectionTitle: { ...typography.section, color: colors.text },
+  body: { ...typography.body, color: colors.muted },
+  hint: { ...typography.caption, color: colors.muted },
+  cardFooter: { gap: spacing.xs, marginTop: 'auto', paddingTop: spacing.lg },
+  workoutMetric: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  metricValue: { color: colors.navySurface, fontSize: 58, lineHeight: 70, fontWeight: '700', fontVariant: ['tabular-nums'], flexShrink: 1 },
+  metricLabel: { ...typography.body, color: colors.text, fontWeight: '600' },
+  latest: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.surfaceMuted, borderRadius: radii.control, borderWidth: 1, borderColor: 'transparent' },
+  latestDate: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text },
+  inlineLink: { fontSize: 13, lineHeight: 20, fontWeight: '700', color: colors.primary },
+  activitySection: { gap: spacing.lg },
+  weekHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  recentGrid: { gap: spacing.lg },
+  recentCard: { ...surfaces.card, padding: 20, gap: spacing.sm },
+  recentTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  status: { fontSize: 10, lineHeight: 16, fontWeight: '700', color: colors.success, backgroundColor: colors.successSurface, borderRadius: radii.pill, paddingVertical: 4, paddingHorizontal: 10, flexShrink: 1 },
+  statusOngoing: { color: colors.primary, backgroundColor: colors.surfaceMuted },
+  arrow: { fontSize: 22, color: colors.navySurface },
+  recentDate: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text },
+  pressed: { opacity: 0.7 },
+  focused: { borderColor: colors.primary },
+  feedback: { gap: spacing.md, paddingVertical: spacing.lg },
+  skeleton: { height: 18, borderRadius: 6, backgroundColor: colors.surfaceMuted },
   skeletonShort: { width: '60%' },
-  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, paddingTop: 20, borderTopWidth: 1, borderColor: colors.border },
-  footerCopy: { color: colors.muted, fontSize: 13 },
-  logout: { maxWidth: '100%' },
-  error: { color: colors.error, fontSize: 13, lineHeight: 20 },
+  footer: { alignItems: 'flex-start', borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.md },
+  error: { ...typography.body, color: colors.error },
 });

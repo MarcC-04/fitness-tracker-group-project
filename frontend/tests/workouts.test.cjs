@@ -85,7 +85,7 @@ async function workoutFixture(extras = {}, platform = 'web') {
   return { f, screen, store, workoutId: initial.id };
 }
 const writes = f => f.workoutRequests.filter(call => call.method !== 'GET');
-const hasButton = (screen, title) => screen.buttons().some(button => button.title === title);
+const hasButton = (screen, title) => screen.buttons().some(button => (button.accessibilityLabel ?? button.title) === title);
 
 test('History waits for authentication and renders server order, statuses and the 50-session limit', async () => {
   const f = fixture(); f.raw = JSON.stringify(f.saved());
@@ -101,7 +101,7 @@ test('History waits for authentication and renders server order, statuses and th
   ] })); await flush();
   assert.match(screen.text(), /Ongoing/); assert.match(screen.text(), /Completed/);
   assert.match(screen.text(), /up to 50/); assert.match(screen.text(), /Older sessions/);
-  assert.deepEqual(screen.buttons().filter(button => /Resume workout|View details/.test(button.title)).map(button => button.title),
+  assert.deepEqual(screen.buttons().map(button => button.accessibilityLabel ?? button.title).filter(label => /Resume workout|View details/.test(label)),
     ['Resume workout', 'View details']);
   assert.equal(f.workoutRequests[0].headers.Authorization, 'Bearer synthetic-token');
   screen.blur();
@@ -710,7 +710,7 @@ test('A workout that disappears during an edit still allows navigation to histor
   await screen.button('Save set changes').onPress(); await flush();
   assert.doesNotMatch(screen.text(), /BENCHPRESS|Set 1:/);
   assert.equal(screen.button('Workout history').disabled, false);
-  assert.equal(screen.button('Back to Dashboard').disabled, false);
+  assert.equal(screen.tab('Home').disabled, false);
   screen.button('Workout history').onPress(); await flush();
   assert.match(screen.text(), /No workouts yet/);
   screen.blur();
@@ -889,4 +889,31 @@ test('A late deletion cannot navigate over another account', async () => {
   assert.equal(hasButton(screen, 'Confirm cancel workout'), false);
   assert.equal(JSON.parse(f.raw).access_token, 'replacement-token');
   screen.blur();
+});
+
+for (const [width, fontScale, layout] of [[1440, 1, 'wide'], [390, 1, 'stacked'], [320, 1, 'stacked'], [1100, 1.8, 'stacked']]) {
+  test(`Workouts uses ${layout} layout at ${width}px and font scale ${fontScale}`, async () => {
+    const f = fixture(); f.raw = JSON.stringify(f.saved()); f.viewport = {width, height: 900, fontScale};
+    const store = server(f, [row(f)]); const screen = await f.restore('workouts');
+    assert.ok(screen.nodes().some(n => n.props?.testID === `workouts-${layout}`));
+    assert.deepEqual(clone(screen.tabs().map(tab => tab.title)), ['Home', 'Workouts', 'Budget', 'Profile', 'Info']);
+    screen.button('Workout Progress').onPress(); assert.equal(screen.routes.at(-1), '/workout-progress');
+    screen.tab('Home').onPress(); assert.equal(screen.routes.at(-1), '/dashboard');
+    assert.equal(writes(f).length, 0); screen.blur();
+  });
+}
+
+test('Ongoing sessions appear first without inventing stats or changing either group order', async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  server(f, [row(f, 1, { started_at: '2026-11-19T10:00:00Z' }),
+    row(f, 2, { completed_at: '2026-11-21T11:00:00Z', started_at: '2026-11-21T10:00:00Z' }),
+    row(f, 3, { started_at: '2026-11-20T10:00:00Z' })]);
+  const screen = await f.restore('workouts');
+  const rows = screen.nodes().filter(n => n.props?.testID?.startsWith('workout-row-'));
+  assert.deepEqual(rows.map(n=>n.props.testID), [3,1,2].map(n=>'workout-row-'+uuid(n)));
+  assert.doesNotMatch(screen.text(), /streak|calories burned|weekly goal/i);
+  assert.ok(!screen.buttons().some(b => b.title === 'Back to Dashboard'));
+  const resume = screen.buttons().find(b=>b.accessibilityLabel==='Resume workout');
+  resume.onPress(); await flush(); assert.equal(screen.params().workoutId, uuid(3));
+  assert.equal(writes(f).length, 0); screen.blur();
 });

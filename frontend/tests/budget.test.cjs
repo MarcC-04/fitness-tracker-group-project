@@ -153,7 +153,7 @@ test('Empty and unset budget states show real zero spending and offer budget set
 
 test('Over-budget and zero-budget displays remain explicit and accessible', async () => {
   const { screen } = await setup([purchase(1, { amount_cents: 6501 })]);
-  assert.match(screen.text(), /Over budget by/); assert.match(screen.text(), /-€5.01/); assert.match(screen.text(), /108% used/);
+  assert.match(screen.text(), /Over budget by/); assert.match(screen.text(), /€5.01/); assert.match(screen.text(), /108% used/);
   const progress = screen.nodes().find(node => node.props.accessibilityRole === 'progressbar');
   assert.equal(progress.props.accessibilityValue.now, 100);
   assert.match(progress.props.accessibilityValue.text, /€65.01 spent of €60.00/); screen.blur();
@@ -209,7 +209,7 @@ test('Updates only weekly_food_budget through Profile and refreshes the selected
   await screen.button('Save weekly budget').onPress(); await settle();
   assert.deepEqual(JSON.parse(profileWrites(f)[0].body), { weekly_food_budget: 10.5 });
   assert.deepEqual(f.profile, { ...before, weekly_food_budget: 10.5 });
-  assert.match(screen.text(), /Weekly budget saved/); assert.match(screen.text(), /-€1.84/);
+  assert.match(screen.text(), /Weekly budget saved/); assert.match(screen.text(), /€1.84/);
   assert.equal(hasButton(screen, 'Save weekly budget'), false); screen.blur();
 });
 
@@ -365,12 +365,17 @@ for (const platform of ['web', 'ios', 'android']) test(`${platform} uses cross-p
   screen.blur();
 });
 
-test('Dashboard links to protected Budget and returning dismisses to an existing Dashboard', async () => {
+test('Dashboard links to Budget, whose Food Log shortcut opens the protected diary', async () => {
   const f = fixture(); f.raw = JSON.stringify(f.saved()); server(f);
   const router = createRouter(['/dashboard']); const dashboard = await f.restore('dashboard', router);
   dashboard.button('Food Budget').onPress(); assert.deepEqual(router.stack, ['/dashboard', '/budget']); dashboard.blur();
   const screen = await f.restore('budget', router, { week }); await settle();
-  screen.button('Dashboard').onPress(); assert.deepEqual(router.stack, ['/dashboard']); screen.blur();
+  assert.equal(screen.button('Food Log').variant ?? 'primary', 'primary');
+  screen.button('Food Log').onPress();
+  assert.deepEqual(router.stack, ['/dashboard', '/budget', '/food-log']);
+  assert.ok(!screen.buttons().some(button => button.title === 'Dashboard'));
+  assert.equal(f.budgetRequests.filter(call => call.method !== 'GET').length, 0);
+  screen.blur();
 });
 
 test('Switching weeks ignores a delayed response for the previous selection', async () => {
@@ -499,9 +504,9 @@ test('Recurring target copy and budget changes apply consistently to previous we
 test('390px overview keeps spending, target and balance once without secondary summary cards', async () => {
   const { screen } = await setup([purchase()], 60, 'web', { width: 390, height: 844, fontScale: 1 });
   assert.ok(screen.nodes().some(node => node.props.testID === 'budget-overview-compact'));
-  assert.match(screen.text(), /Weekly budget/); assert.match(screen.text(), /Spent this week|Spent in selected week/);
+  assert.match(screen.text(), /WEEKLY FOOD BUDGET/); assert.match(screen.text(), /Spent this week|Spent in selected week/);
   assert.match(screen.text(), /\u20ac12.34/); assert.equal((screen.text().match(/\u20ac47.66/g) || []).length, 1);
-  assert.doesNotMatch(screen.text(), /Remaining budget/);
+  assert.equal((screen.text().match(/Remaining budget/g) || []).length, 1);
   assert.ok(screen.nodes().some(node => node.props.accessibilityRole === 'progressbar'));
   assert.equal(screen.field('Amount (\u20ac)').editable, true); screen.blur();
 });
@@ -579,7 +584,7 @@ test('Quiet refresh retains an accessible action and failed loads offer a clear 
   const f = fixture(); f.raw = JSON.stringify(f.saved()); const store = server(f);
   f.handleBudgetRequest = () => response(500, { error: 'Temporary outage' });
   const screen = await f.restore('budget', undefined, { week }); await settle();
-  assert.ok(screen.nodes().some(node => node.type === 'press' && node.props.accessibilityLabel === 'Refresh budget'));
+  assert.equal(screen.button('Refresh budget').variant, 'quiet');
   assert.equal(screen.button('Retry loading budget').disabled, false);
   f.handleBudgetRequest = store.handler; screen.button('Retry loading budget').onPress(); await settle();
   assert.match(screen.text(), /A fresh page/); assert.equal(hasButton(screen, 'Retry loading budget'), false);

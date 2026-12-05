@@ -8,6 +8,7 @@ const ts = require('typescript');
 // Exercise the actual TS/TSX with in-memory storage, HTTP, clock and lifecycle adapters.
 // No native runtime, accounts, environment files or external requests are used.
 const compiled = new Map();
+const theme = load('src/constants/theme.ts', {}, {});
 const Button = () => null;
 const TextField = () => null;
 function load(file, dependencies, globals) {
@@ -246,20 +247,26 @@ function fixture(platform = 'web') {
       '../lib/workoutProgress': progressApi, '../lib/budget': budgetApi,
     }, globals);
     const progressCharts = load('src/components/WorkoutProgressCharts.tsx', {
-      'react-native': native, '../constants/theme': { colors: {} },
+      'react-native': native, '../constants/theme': theme,
       '../lib/workoutProgress': progressApi, '../lib/budget': budgetApi,
     }, globals);
     const budgetHook = load('src/hooks/useFoodBudget.ts', {
       react: hooks, '../lib/session': f.api, '../lib/budget': budgetApi,
     }, globals);
     const BudgetOverview = load('src/components/BudgetOverview.tsx', {
-      'react-native': native, '../constants/theme': { colors: {} }, '../lib/budget': budgetApi,
+      'react-native': native, '../constants/theme': theme, '../lib/budget': budgetApi,
     }, globals).default;
     const SessionStatus = load('src/components/SessionStatus.tsx', {
-      'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
+      'react-native': native, './Button': Button, '../constants/theme': theme,
+    }, globals).default;
+    const IconBadge = load('src/components/IconBadge.tsx', {
+      'react-native': native, '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': theme,
+    }, globals).default;
+    const AuthLayout = load('src/components/AuthLayout.tsx', {
+      'react-native': native, './IconBadge': IconBadge, '../constants/theme': theme,
     }, globals).default;
     const WorkoutTemplates = load('src/components/WorkoutTemplates.tsx', {
-      'react-native': native, './Button': Button, '../constants/theme': { colors: {} },
+      'react-native': native, './Button': Button, './IconBadge': IconBadge, '../constants/theme': theme,
     }, globals).default;
     f.workoutApi = workoutApi;
     const dashboardApi = load('src/lib/dashboard.ts', {
@@ -282,23 +289,26 @@ function fixture(platform = 'web') {
     }, globals);
     const motion = load('src/hooks/useReducedMotion.ts', { react: hooks, 'react-native': native }, globals);
     const TreatWheel = load('src/components/TreatWheel.tsx', {
-      'react-native': native, '../lib/treatRoulette': treatApi, '../constants/theme': { colors: {} },
+      'react-native': native, '../lib/treatRoulette': treatApi, '../constants/theme': theme,
     }, globals).default;
+    const bmrProfile = load('src/hooks/useBmrProfile.ts', {
+      react: hooks, '../lib/session': f.api,
+    }, globals);
     const coach = load('src/lib/coach.ts', {}, globals);
     const Screen = load(`src/app/${file}.tsx`, {
-      '../lib/coach': coach,
+      '../lib/coach': coach, '../hooks/useBmrProfile': bmrProfile,
       '../lib/treatRoulette': treatApi, '../hooks/useTreatBudget': treatBudget,
       '../hooks/useReducedMotion': motion, '../components/TreatWheel': TreatWheel,
       react: hooks, 'react-native': native, 'expo-router': routing,
       'expo-symbols': { SymbolView: 'symbol' },
       '../lib/dashboard': dashboardApi, '../hooks/useDashboardData': dashboardHook,
-      '../components/Button': Button, '../components/TextField': TextField,
+      '../components/Button': Button, '../components/IconButton': Button, '../components/TextField': TextField,
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
-      '../components/WorkoutTemplates': WorkoutTemplates,
+      '../components/AuthLayout': AuthLayout, '../components/WorkoutTemplates': WorkoutTemplates, '../components/IconBadge': IconBadge,
       '../lib/workouts': workoutApi,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,
       '../lib/foodLog': foodLogApi, '../hooks/useFoodLog': foodLogHook,
-      '../constants/theme': { colors: {} }, '../lib/session': f.api,
+      '../constants/theme': theme, '../lib/session': f.api,
       '../lib/authRequest': authRequest,
       '../hooks/useAuthenticatedSession': authentication,
       '../hooks/useProfile': profileHook,
@@ -306,17 +316,22 @@ function fixture(platform = 'web') {
       '../hooks/useWorkoutProgress': progressHook, '../lib/workoutProgress': progressApi,
       '../components/WorkoutProgressCharts': progressCharts,
     }, globals).default;
-    // Read the actual Expo Router declarations so unregistered utility routes cannot silently become tabs.
+    // Keep navy component adapters and main's actual-route/back-navigation inspection.
     const TestTabs = () => null; TestTabs.Screen = () => null;
     const RootLayout = load('src/app/_layout.tsx', {
       'react-native': native, 'expo-router': { Tabs: TestTabs, router: screenRouter },
-      '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': { colors: {} },
+      '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': theme,
     }, globals).default;
     const routeDefinitions = () => RootLayout().props.children.filter(node => node?.props?.name);
+    const configuredTabs = () => routeDefinitions().filter(node => node.props.options?.href !== null);
     driver = {
       navigatorOptions() { return RootLayout().props; },
       routeOptions(name) { return routeDefinitions().find(node => node.props.name === name)?.props.options; },
-      tabs() { return routeDefinitions().filter(node => node.props.options?.href !== null).map(node => ({ name: node.props.name, title: node.props.options.title })); },
+      tabs() { return configuredTabs().map(node => ({ name: node.props.name, title: node.props.options.title })); },
+      tab(title) { const tab = configuredTabs().find(node => node.props.options.title === title);
+        assert.ok(tab, `Missing tab ${title}`);
+        return { disabled: false, onPress: () => screenRouter.navigate('/' + tab.props.name) }; },
+
       routes, router: screenRouter,
       params: () => params,
       setParams(value) { params = value; scheduleRender(); },
@@ -331,7 +346,7 @@ function fixture(platform = 'web') {
       focus() { focused = true; cleanup?.(); runningFocus = focus; cleanup = focus(); },
       blur() { focused = false; cleanup?.(); cleanup = undefined; driver.render(); },
       appState(value) { listener?.(value); },
-      button(title) { const button = nodes(driver.render()).find(n => (n.type === Button && n.props.title === title) ||
+      button(title) { const button = nodes(driver.render()).find(n => (n.type === Button && (n.props.title === title || n.props.accessibilityLabel === title)) ||
           (n.type === 'press' && n.props.accessibilityRole === 'button' && n.props.accessibilityLabel === title));
         assert.ok(button, `Missing button ${title}`); return button.props; },
       field(label) {
@@ -339,7 +354,7 @@ function fixture(platform = 'web') {
         assert.ok(node, 'Missing field ' + label); return node.props;
       },
       option(value) {
-        const node = nodes(driver.render()).find(n => n.type === 'press' && text(n) === value);
+        const node = nodes(driver.render()).find(n => n.type === 'press' && (text(n) === value || n.props.accessibilityLabel === value));
         assert.ok(node, 'Missing option ' + value); return node.props;
       },
       fill(email = 'test@example.com') { for (const node of nodes(driver.render()).filter(n => n.type === TextField)) {

@@ -169,16 +169,16 @@ test('Shows daily totals and per-entry nutrition', async () => {
   const text = read(screen);
   assert.match(text, /2 entries/);
   // 50g oats = 190 kcal; 200g yoghurt = 194 kcal.
-  assert.match(text, /384\s+kcal this day/);
+  assert.match(text, /384\s+kcal/);
   assert.match(text, /190 kcal/); assert.match(text, /194 kcal/);
-  assert.match(text, /24.5 g\s+Protein/);
+  assert.match(text, /Protein\s+24.5 g/);
   screen.blur();
 });
 
 test('Shows an empty state for a day with no entries', async () => {
   const { screen } = await setup();
   assert.match(read(screen), /Nothing logged yet/);
-  assert.match(read(screen), /0\s+kcal this day/);
+  assert.match(read(screen), /0\s+kcal/);
   screen.blur();
 });
 
@@ -230,7 +230,7 @@ test('Creates a new food, then logs it', async () => {
   assert.equal(JSON.parse(createLog.body).food_id, 100);
   assert.equal(store.logs.length, 1);
   assert.match(read(screen), /Banana/);
-  assert.match(read(screen), /106.8\s+kcal this day/);
+  assert.match(read(screen), /106.8\s+kcal/);
   screen.blur();
 });
 
@@ -361,10 +361,11 @@ test('Shows online results with brand, size and a Saved tag for known products',
   const { f, screen } = await online({ foods: [oats, yoghurt, { id: 9, name: 'Quaker Oats', calories: 370, protein: 13, carbs: 60, fat: 7, barcode: quaker.barcode }] });
   await searchFor(f, screen, 'oats');
   const text = read(screen);
-  assert.match(text, /Open Food Facts results for “oats”/);
+  assert.match(text, /Online catalogue · Open Food Facts/);
+  assert.equal((text.match(/Open Food Facts/g) || []).length, 1);
   assert.match(text, /Rolled Oats Coles · 1800 g/);
   assert.match(text, /Quaker Oats Saved/);
-  assert.ok(text.indexOf('Saved foods') < text.indexOf('Open Food Facts results'));
+  assert.ok(text.indexOf('Saved foods') < text.indexOf('Online catalogue'));
   assert.ok(screen.button('Use Rolled Oats, Coles · 1800 g'));
   assert.ok(screen.button('Use Quaker Oats'));
   screen.blur();
@@ -375,7 +376,8 @@ test('Choosing a new online product imports it by barcode, selects it and logs i
   await searchFor(f, screen, 'oats');
   screen.button('Use Rolled Oats, Coles · 1800 g').onPress(); await settle();
   assert.deepEqual(clone(store.imports), [coles.barcode]);
-  assert.equal(screen.field('Search foods').value, 'Rolled Oats');
+  assert.match(read(screen), /Selected food .* per 100 g Rolled Oats/);
+  screen.button('Change food');
   screen.field('Amount (g)').onChangeText('40'); await settle();
   assert.match(read(screen), /40 g of Rolled Oats ≈ 152 kcal/);
   screen.button('Log food').onPress(); await settle();
@@ -393,7 +395,8 @@ test('Choosing an already-saved online product skips the import', async () => {
   await searchFor(f, screen, 'oats');
   screen.button('Use Quaker Oats').onPress(); await settle();
   assert.equal(store.imports.length, 0);
-  assert.equal(screen.field('Search foods').value, 'Quaker Oats');
+  assert.match(read(screen), /Selected food .* per 100 g Quaker Oats/);
+  screen.button('Change food');
   screen.blur();
 });
 
@@ -407,7 +410,8 @@ test('Grams typed while a product is importing are kept', async () => {
   assert.equal(screen.button('Use Quaker Oats').disabled, true);
   screen.field('Amount (g)').onChangeText('55'); await settle();
   gate.resolve(response(201, { id: 100, ...colesProduct, barcode: coles.barcode })); await settle();
-  assert.equal(screen.field('Search foods').value, 'Rolled Oats');
+  assert.match(read(screen), /Selected food .* per 100 g Rolled Oats/);
+  screen.button('Change food');
   assert.equal(screen.field('Amount (g)').value, '55');
   screen.blur();
 });
@@ -445,7 +449,7 @@ test('Shows a loading indicator and ignores a search after a saved food is logge
   const slow = deferred();
   store.searchResponse = () => slow.promise;
   await searchFor(f, screen, 'oats');
-  assert.match(read(screen), /Searching Open Food Facts/);
+  assert.match(read(screen), /Searching\.\.\./);
   assert.ok(screen.nodes().some(node => node.type === 'spinner' && node.props.accessibilityLabel === 'Searching Open Food Facts'));
   // The user picks a saved food and logs it before the search returns.
   screen.field('Search foods').onChangeText('greek'); await settle();
@@ -552,4 +556,95 @@ test('Clearing the search while importing does not select a product from the old
   assert.equal(screen.field('Search foods').value, '');
   assert.doesNotMatch(read(screen), /Coles|Open Food Facts results/);
   screen.blur();
+});
+
+for (const [width, fontScale] of [[320, 1], [390, 1], [1100, 1.8]]) {
+  test(`Diary precedes the form with existing entries at ${width}px and font scale ${fontScale}`, async () => {
+    const { f, screen } = await setup({ logs: [{ id: 1, food_id: oats.id, grams: 100, eaten_at: noon(day) }] });
+    f.viewport = { width, height: 800, fontScale };
+    const sections = screen.nodes().filter(n => ['food-log-form', 'food-log-entries'].includes(n.props?.testID));
+    assert.deepEqual(sections.map(n => n.props.testID), ['food-log-entries', 'food-log-form']);
+    screen.button('Add food');
+    screen.blur();
+  });
+}
+
+test('Empty mobile diary keeps the add form first', async () => {
+  const { f, screen } = await setup(); f.viewport.width = 390;
+  const sections = screen.nodes().filter(n => ['food-log-form', 'food-log-entries'].includes(n.props?.testID));
+  assert.deepEqual(sections.map(n => n.props.testID), ['food-log-form', 'food-log-entries']);
+  screen.blur();
+});
+
+test('Add food scrolls to the form and focuses search or the selected portion without writing', async () => {
+  const { f, screen } = await setup({ logs: [{ id: 1, food_id: oats.id, grams: 100, eaten_at: noon(day) }] });
+  f.viewport.width = 390;
+  let scrolled, searchFocused = 0, amountFocused = 0;
+  const scroll = screen.nodes().find(n => n.type === 'scroll');
+  scroll.props.ref.current = { scrollTo: value => { scrolled = value; } };
+  const form = screen.nodes().find(n => n.props?.testID === 'food-log-form');
+  form.props.onLayout({ nativeEvent: { layout: { y: 400 } } });
+  const content = screen.nodes().find(n => n.props?.onLayout && !n.props.testID);
+  content.props.onLayout({ nativeEvent: { layout: { y: 200 } } });
+  screen.field('Search foods').inputRef.current = { focus: () => { searchFocused++; } };
+  screen.button('Add food').onPress();
+  assert.deepEqual(clone(scrolled), { y: 600, animated: false }); assert.equal(searchFocused, 1);
+  screen.button('Choose Rolled oats').onPress(); await settle();
+  screen.field('Amount (g)').inputRef.current = { focus: () => { amountFocused++; } };
+  screen.button('Add food').onPress(); assert.equal(amountFocused, 1);
+  assert.equal(writes(f).length, 0); screen.blur();
+});
+
+test('Change food preserves the portion, returns search and logs only after explicit submit', async () => {
+  const { f, screen } = await setup();
+  screen.button('Choose Rolled oats').onPress();
+  screen.field('Amount (g)').onChangeText('150'); await settle();
+  screen.button('Change food').onPress(); await settle();
+  assert.equal(screen.field('Search foods').value, '');
+  assert.equal(screen.field('Amount (g)').value, '150');
+  assert.equal(writes(f).length, 0);
+  screen.button('Choose Greek yoghurt').onPress(); await settle();
+  assert.match(read(screen), /150 g of Greek yoghurt/);
+  const submit = screen.button('Log food'); submit.onPress(); submit.onPress(); await settle();
+  assert.equal(writes(f).length, 1); assert.equal(JSON.parse(writes(f)[0].body).food_id, yoghurt.id);
+  screen.blur();
+});
+
+test('Manual nutrition requires explicit zero values and never treats blanks as zero', async () => {
+  const { f, screen } = await setup(); screen.option('New food').onPress(); await settle();
+  screen.field('Food name').onChangeText('Water'); screen.field('Amount (g)').onChangeText('250'); await settle();
+  assert.match(read(screen), /All nutrition fields are required.*Enter 0/);
+  screen.button('Save food and log it').onPress(); await settle();
+  assert.equal(writes(f).length, 0);
+  for (const label of ['Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)']) {
+    assert.ok(screen.field(label).error); screen.field(label).onChangeText('0'); await settle();
+  }
+  screen.button('Save food and log it').onPress(); await settle();
+  assert.equal(writes(f).length, 2);
+  const food = JSON.parse(writes(f)[0].body);
+  assert.deepEqual(food, { name: 'Water', calories: 0, protein: 0, carbs: 0, fat: 0 });
+  screen.blur();
+});
+
+
+test('Saved food results expand on demand and reset when the query changes without writes', async () => {
+  const foods = Array.from({length: 12}, (_, i) => ({...oats, id: i+1, name: 'Food '+String(i+1).padStart(2,'0')}));
+  const {f,screen} = await setup({foods});
+  const choices = () => screen.nodes().filter(n => n.props?.accessibilityLabel?.startsWith('Choose Food '));
+  assert.equal(choices().length,3); screen.button('Show more saved foods').onPress(); await settle();
+  assert.equal(choices().length,8); screen.button('Show more saved foods').onPress(); await settle();
+  assert.equal(choices().length,12);
+  screen.field('Search foods').onChangeText('Food 01'); await settle(); assert.equal(choices().length,1);
+  screen.field('Search foods').onChangeText(''); await settle(); assert.equal(choices().length,3);
+  assert.equal(writes(f).length,0); screen.blur();
+});
+
+test('Showing more online results reuses the loaded search and does not import or log a product', async () => {
+  const {f,screen,store} = await online();
+  store.online=Array.from({length:7},(_,i)=>({...coles,barcode:String(9000000000000+i),name:'Oats '+i}));
+  await searchFor(f,screen,'oats');
+  const results=()=>screen.nodes().filter(n=>n.props?.accessibilityLabel?.startsWith('Use Oats '));
+  assert.equal(results().length,3); screen.button('Show more online foods').onPress(); await settle();
+  assert.equal(results().length,7); assert.equal(store.searches.length,1);
+  assert.equal(store.imports.length,0); assert.equal(writes(f).length,0); screen.blur();
 });
