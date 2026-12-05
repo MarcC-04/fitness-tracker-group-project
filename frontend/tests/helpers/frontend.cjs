@@ -268,6 +268,10 @@ function fixture(platform = 'web') {
     const WorkoutTemplates = load('src/components/WorkoutTemplates.tsx', {
       'react-native': native, './Button': Button, './IconBadge': IconBadge, '../constants/theme': theme,
     }, globals).default;
+    const WorkoutStrengthPanel = load('src/components/WorkoutStrengthPanel.tsx', {
+      'react-native': native, './Button': Button, './WorkoutProgressCharts': progressCharts,
+      '../constants/theme': theme, '../lib/workoutProgress': progressApi,
+    }, globals).default;
     f.workoutApi = workoutApi;
     const dashboardApi = load('src/lib/dashboard.ts', {
       '../hooks/useProfile': profileHook, './budget': budgetApi,
@@ -315,6 +319,7 @@ function fixture(platform = 'web') {
       '../hooks/useWorkouts': workoutHook,
       '../hooks/useWorkoutProgress': progressHook, '../lib/workoutProgress': progressApi,
       '../components/WorkoutProgressCharts': progressCharts,
+      '../components/WorkoutStrengthPanel': WorkoutStrengthPanel,
     }, globals).default;
     // Keep navy component adapters and main's actual-route/back-navigation inspection.
     const TestTabs = () => null; TestTabs.Screen = () => null;
@@ -326,7 +331,7 @@ function fixture(platform = 'web') {
     const configuredTabs = () => routeDefinitions().filter(node => node.props.options?.href !== null);
     driver = {
       navigatorOptions() { return RootLayout().props; },
-      routeOptions(name) { return routeDefinitions().find(node => node.props.name === name)?.props.options; },
+      routeOptions(name) { return { ...RootLayout().props.screenOptions, ...routeDefinitions().find(node => node.props.name === name)?.props.options }; },
       tabs() { return configuredTabs().map(node => ({ name: node.props.name, title: node.props.options.title })); },
       tab(title) { const tab = configuredTabs().find(node => node.props.options.title === title);
         assert.ok(tab, `Missing tab ${title}`);
@@ -350,7 +355,7 @@ function fixture(platform = 'web') {
           (n.type === 'press' && n.props.accessibilityRole === 'button' && n.props.accessibilityLabel === title));
         assert.ok(button, `Missing button ${title}`); return button.props; },
       field(label) {
-        const node = nodes(driver.render()).find(n => n.type === TextField && n.props.label === label);
+        const node = nodes(driver.render()).find(n => n.type === TextField && (n.props.accessibilityLabel ?? n.props.label) === label);
         assert.ok(node, 'Missing field ' + label); return node.props;
       },
       option(value) {

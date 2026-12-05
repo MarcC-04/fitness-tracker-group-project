@@ -15,7 +15,7 @@ function tabIcon(name: IconName) {
 
 function CoachShortcut() {
   return <Pressable accessibilityRole="button" accessibilityLabel="Open AI Fitness Coach"
-    onPress={() => router.push('/aisupportbot')}
+    onPress={() => router.navigate('/aisupportbot')}
     style={({ pressed }) => ({ minWidth: 44, minHeight: 44, marginRight: 8, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
     <Ionicons name="chatbubbles-outline" size={23} color={colors.onDark} />
   </Pressable>;
@@ -46,6 +46,7 @@ export default function RootLayout() {
         headerStyle: { backgroundColor: colors.navy },
         headerTintColor: colors.onDark,
         headerTitle: BrandTitle,
+        headerRight: CoachShortcut,
         headerTitleAlign: 'left',
         headerShadowVisible: false,
         sceneStyle: { backgroundColor: colors.background },
@@ -60,7 +61,7 @@ export default function RootLayout() {
       {/* The 5 tabs, in order */}
       <Tabs.Screen
         name="dashboard"
-        options={{ title: 'Home', tabBarIcon: tabIcon('home-outline'), headerRight: CoachShortcut }}
+        options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }}
       />
       <Tabs.Screen
         name="workouts"
