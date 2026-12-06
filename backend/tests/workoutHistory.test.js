@@ -40,8 +40,19 @@ describe("GET /api/workouts", () => {
         expect(response.headers["cache-control"]).toBe("no-store");
         expect(getUser).toHaveBeenCalledWith("history-token");
         expect(supabase.from).toHaveBeenCalledExactlyOnceWith("workouts");
-        expect(query.select).toHaveBeenCalledExactlyOnceWith("id, started_at, completed_at");
+        expect(query.select).toHaveBeenCalledExactlyOnceWith("*");
         expect(query.eq).toHaveBeenCalledExactlyOnceWith("user_id", userA.id);
+    });
+
+    it("returns the saved template name without exposing other row fields", async () => {
+        const summary = {
+            id: "00000000-0000-0000-0000-000000000010",
+            started_at: "2026-12-06T14:30:39Z", completed_at: null, template_name: "Push Day",
+        };
+        supabase.from.mockReturnValue(historyQuery([{ ...summary, user_id: userA.id, internal_note: "private" }]));
+        const response = await request(app).get("/api/workouts").set("Authorization", bearer);
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({ workouts: [summary] });
     });
 
     it("returns an empty array when the user has no workouts", async () => {

@@ -84,6 +84,38 @@ async function workoutFixture(extras = {}, platform = 'web') {
   const screen = await f.restore('workouts', undefined, { workoutId: initial.id });
   return { f, screen, store, workoutId: initial.id };
 }
+
+test('Pressing Workouts while viewing a session always returns to the history page', async () => {
+  const { screen, f } = await workoutFixture();
+  assert.ok(screen.params().workoutId);
+  screen.tab('Workouts').onPress(); await flush(); await flush();
+  assert.equal(screen.params().workoutId, undefined);
+  assert.match(screen.text(), /Recent workouts/);
+  assert.equal(screen.button('Start workout').disabled, false);
+  screen.tab('Workouts').onPress(); await flush();
+  assert.equal(screen.params().workoutId, undefined);
+  assert.equal(writes(f).length, 0);
+  screen.blur();
+});
+
+test('The installed Expo tab router clears the stored workout ID from another tab and on reselection', () => {
+  const { TabRouter } = require('../node_modules/expo-router/build/react-navigation/routers/TabRouter.js');
+  const router = TabRouter({ backBehavior: 'history' });
+  const options = { routeNames: ['dashboard','workouts','profile'], routeParamList: {}, routeGetIdList: {} };
+  let state = router.getInitialState(options);
+  const navigate = (name, params) => { state = router.getStateForAction(state, { type: 'NAVIGATE', payload: { name, params } }, options); };
+  const screen = fixture().screen('workouts');
+  const listener = screen.tabListeners('Workouts', { navigate });
+  for (const away of [false, true]) {
+    navigate('workouts', { workoutId: uuid(1) });
+    if (away) navigate('profile');
+    let prevented = false;
+    listener.tabPress({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(state.routes[state.index].name, 'workouts');
+    assert.equal(state.routes[state.index].params?.workoutId, undefined);
+  }
+});
 const writes = f => f.workoutRequests.filter(call => call.method !== 'GET');
 const hasButton = (screen, title) => screen.buttons().some(button => (button.accessibilityLabel ?? button.title) === title);
 

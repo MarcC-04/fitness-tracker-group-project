@@ -238,3 +238,26 @@ node backend/tests/integration/workout-lock.mjs /private/tmp/grgf-lock-check
 This creates a temporary local PostgreSQL database and checks saves, completion, rollbacks,
 queued saves and independent workouts using separate connections. The database is stopped
 and its test data removed afterwards. Run this check explicitly when changing the locking SQL.
+
+## Template session names
+
+Run [sql/workout-template-names.sql](sql/workout-template-names.sql) once in the
+Supabase SQL editor for an existing database. New installations include the same
+column and function in `workout-templates.sql`. The update can be applied repeatedly.
+
+Starting from a template atomically snapshots its name into `workouts.template_name`.
+History and detail responses include this optional value, alongside the session's
+existing `started_at` timestamp. The UI shows the template name followed by the
+date and time. Deleting a template does not change its past sessions' names.
+Older unnamed sessions keep their original date-and-time labels.
+
+The history/detail API also works before the schema update is applied; it then
+returns the original fields and existing sessions remain available.
+
+To check fresh installation, upgrade, repeat application, ownership, permissions
+and name retention without changing the shared database:
+
+```sh
+npm install --prefix /private/tmp/grgf-template-sql-check --no-audit --no-fund @electric-sql/pglite
+node backend/tests/integration/workout-template-names.mjs /private/tmp/grgf-template-sql-check
+```

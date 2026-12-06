@@ -1,4 +1,5 @@
 import { Tabs, router } from 'expo-router';
+import Head from 'expo-router/head';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, type ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
@@ -15,7 +16,7 @@ function tabIcon(name: IconName) {
 
 function CoachShortcut() {
   return <Pressable accessibilityRole="button" accessibilityLabel="Open AI Fitness Coach"
-    onPress={() => router.push('/aisupportbot')}
+    onPress={() => router.navigate('/aisupportbot')}
     style={({ pressed }) => ({ minWidth: 44, minHeight: 44, marginRight: 8, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
     <Ionicons name="chatbubbles-outline" size={23} color={colors.onDark} />
   </Pressable>;
@@ -40,12 +41,17 @@ function BrandTitle() {
 
 export default function RootLayout() {
   return (
+    <>
+    <Head>
+      <title>GetFitGetRich</title>
+    </Head>
     <Tabs
       backBehavior="history"
       screenOptions={{
         headerStyle: { backgroundColor: colors.navy },
         headerTintColor: colors.onDark,
         headerTitle: BrandTitle,
+        headerRight: CoachShortcut,
         headerTitleAlign: 'left',
         headerShadowVisible: false,
         sceneStyle: { backgroundColor: colors.background },
@@ -60,10 +66,16 @@ export default function RootLayout() {
       {/* The 5 tabs, in order */}
       <Tabs.Screen
         name="dashboard"
-        options={{ title: 'Home', tabBarIcon: tabIcon('home-outline'), headerRight: CoachShortcut }}
+        options={{ title: 'Home', tabBarIcon: tabIcon('home-outline') }}
       />
       <Tabs.Screen
         name="workouts"
+        listeners={({ navigation }) => ({
+          tabPress: (event) => {
+            event.preventDefault();
+            navigation.navigate('workouts', { workoutId: undefined });
+          },
+        })}
         options={{ title: 'Workouts', tabBarIcon: tabIcon('barbell-outline') }}
       />
       <Tabs.Screen
@@ -92,5 +104,6 @@ export default function RootLayout() {
       <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut, headerShown: false }} />
       <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut, headerShown: false }} />
     </Tabs>
+    </>
   );
 }

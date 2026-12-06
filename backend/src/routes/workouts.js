@@ -32,6 +32,17 @@ function findOwnedExercise(workoutId, exerciseId, userId) {
         .maybeSingle();
 }
 
+// Select the row to allow rolling out the optional name column independently,
+// but expose only public summary fields rather than arbitrary database columns.
+function publicWorkoutSummary(workout) {
+    return {
+        id: workout.id,
+        started_at: workout.started_at,
+        completed_at: workout.completed_at,
+        ...(workout.template_name === undefined ? {} : { template_name: workout.template_name }),
+    };
+}
+
 router.post("/", async (req, res) => {
     try {
         const {data, error} = await supabase
@@ -338,7 +349,7 @@ router.get("/", async (req, res) => {
     try {
         const { data, error } = await supabase
             .from("workouts")
-            .select("id, started_at, completed_at")
+            .select("*")
             .eq("user_id", req.user.id)
             .order("started_at", { ascending: false })
             .order("id", { ascending: false })
@@ -346,7 +357,7 @@ router.get("/", async (req, res) => {
 
         if (error) throw error;
 
-        return res.status(200).json({ workouts: data ?? [] });
+        return res.status(200).json({ workouts: (data ?? []).map(publicWorkoutSummary) });
     } catch {
         return res.status(500).json({ error: "Unable to retrieve workout history." });
     }
@@ -360,9 +371,7 @@ router.get("/:workoutId", async (req, res) => {
         const { data, error } = await supabase
             .from("workouts")
             .select(`
-                id,
-                started_at,
-                completed_at,
+                *,
                 workout_exercises (
                     id,
                     exercise_name,
@@ -390,7 +399,10 @@ router.get("/:workoutId", async (req, res) => {
             });
         }
 
-        return res.status(200).json(data);
+        return res.status(200).json({
+            ...publicWorkoutSummary(data),
+            workout_exercises: data.workout_exercises,
+        });
     } catch {
         return res.status(500).json({
             error: "Unable to retrieve workout."
