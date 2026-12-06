@@ -11,7 +11,7 @@ import { useWorkoutProgress } from '../hooks/useWorkoutProgress';
 import { colors, radii, surfaces } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useWorkouts } from '../hooks/useWorkouts';
-import { isPositiveInteger, MAX_WORKOUT_INTEGER, nextSetValues, WorkoutExercise, WorkoutSet } from '../lib/workouts';
+import { isPositiveInteger, MAX_WORKOUT_INTEGER, nextSetValues, workoutTitle, WorkoutExercise, WorkoutSet } from '../lib/workouts';
 
 type Edit = { kind: 'exercise'; exerciseId: string; name: string; error: string } |
   { kind: 'set'; exerciseId: string; setId: string; reps: string; weight: string;
@@ -210,7 +210,7 @@ export default function WorkoutsScreen() {
       <View style={styles.pageHeading}>
         <View style={styles.headingCopy}>
           <Text style={styles.heroEyebrow}>MAKE EVERY SESSION COUNT</Text>
-          <Text accessibilityRole="header" style={styles.title}>{workoutId ? 'Your workout' : 'Workouts'}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{workoutId ? workout?.template_name || 'Your workout' : 'Workouts'}</Text>
           <Text style={styles.intro}>{workoutId ? 'A clear place for every exercise, rep and set.' : 'Build your routine. Track your strength. Keep moving forward.'}</Text>
         </View>
         <View style={styles.actions}>
@@ -246,12 +246,12 @@ export default function WorkoutsScreen() {
         </View>
 
         <View style={[styles.columns, wide && styles.columnsWide]} testID={wide ? 'workouts-wide' : 'workouts-stacked'}>
-          <View style={styles.mainColumn}>
+          <View style={[styles.mainColumn, wide && styles.mainColumnWide]}>
             <WorkoutStrengthPanel progress={progress} width={strengthWidth} fontScale={fontScale} disabled={loggingOut}
               selection={selection} onSelect={setSelection}
               onViewWorkout={id => router.replace({ pathname: '/workouts', params: { workoutId: id } })} />
           </View>
-          <View style={styles.sideColumn}>
+          <View style={[styles.sideColumn, wide && styles.sideColumnWide]}>
             <View style={[styles.card, styles.activityCard]}>
               <Text style={styles.eyebrow}>BUILD YOUR CONSISTENCY</Text>
               <Text accessibilityRole="header" style={styles.cardTitle}>Your weekly rhythm</Text>
@@ -273,7 +273,7 @@ export default function WorkoutsScreen() {
 
         <View style={styles.historySection}>
           <View style={styles.sectionHeading}>
-            <View style={styles.headingCopy}><Text accessibilityRole="header" style={styles.sectionTitle}>Recent workouts</Text>
+            <View style={[styles.headingCopy, compact && styles.historyHeadingCopyCompact]}><Text accessibilityRole="header" style={styles.sectionTitle}>Recent workouts</Text>
               <Text style={styles.hint}>Showing up to 50 recent sessions. Older sessions may not appear here.</Text></View>
             <Pressable accessibilityRole="button" accessibilityLabel="Refresh history"
               onPress={() => { api.reload(); progress.reload(); }} disabled={api.loading || api.saving || loggingOut}
@@ -299,7 +299,7 @@ export default function WorkoutsScreen() {
             {visibleWorkouts.map(item => <View key={item.id} testID={'workout-row-' + item.id} style={[styles.historyRow, compact && styles.historyRowCompact]}>
               <View style={styles.historyDate}>
                 <View style={[styles.sessionMark, !item.completed_at && styles.activeMark]}><Text style={styles.sessionMarkText}>{item.completed_at ? '✓' : '↗'}</Text></View>
-                <View style={styles.headingCopy}><Text style={styles.smallTitle}>{formatDate(item.started_at)}</Text>
+                <View style={styles.headingCopy}><Text style={styles.smallTitle}>{workoutTitle(item)}</Text>
                   <Text style={styles.hint}>{item.completed_at ? 'Session saved to your history' : 'Your session is ready to continue'}</Text></View>
               </View>
               <Text style={[styles.status, !item.completed_at && styles.activeStatus]}>{item.completed_at ? 'Completed' : 'Ongoing'}</Text>
@@ -319,7 +319,7 @@ export default function WorkoutsScreen() {
           <Button title="Cancel edit" variant="secondary" onPress={cancelEdit} disabled={api.saving || loggingOut} />
         </View> : null}
         <View style={[styles.columns, wide && styles.columnsWide]}>
-          <View style={styles.mainColumn}>
+          <View style={[styles.mainColumn, wide && styles.mainColumnWide]}>
           {workout.workout_exercises.length === 0 ? <Text style={styles.subtitle}>No exercises recorded yet.</Text> : null}
           {workout.workout_exercises.map(exercise => {
             const values = form.sets[exercise.id] ?? nextSetValues(exercise);
@@ -396,7 +396,7 @@ export default function WorkoutsScreen() {
           ) : <Text style={styles.subtitle}>You can still edit this completed workout. Its completion time stays unchanged.</Text>}
 
           </View>
-          <View style={styles.sideColumn}>
+          <View style={[styles.sideColumn, wide && styles.sideColumnWide]}>
             <View style={[styles.card, styles.summaryCard]}>
               <Text style={styles.eyebrow}>YOUR SESSION AT A GLANCE</Text>
               <Text style={styles.cardTitle}>Workout summary</Text>
@@ -459,10 +459,12 @@ const styles = StyleSheet.create({
   stat: { flexGrow: 1, flexBasis: 200, padding: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 14, gap: 5 },
   statLabel: { color: colors.muted, fontSize: 10, fontWeight: '700', letterSpacing: 1, lineHeight: 17 },
   statNumber: { color: colors.primary, fontSize: 34, fontWeight: '700', lineHeight: 44, fontVariant: ['tabular-nums'] },
-  columns: { gap: 24, alignItems: 'stretch' },
+  columns: { gap: 24, alignItems: 'stretch', flexShrink: 0 },
   columnsWide: { flexDirection: 'row', alignItems: 'flex-start' },
-  mainColumn: { flex: 2, minWidth: 0, gap: 18 },
-  sideColumn: { flex: 1, minWidth: 0, gap: 18 },
+  mainColumn: { minWidth: 0, gap: 18, flexShrink: 0 },
+  mainColumnWide: { flex: 2 },
+  sideColumn: { minWidth: 0, gap: 18, flexShrink: 0 },
+  sideColumnWide: { flex: 1 },
   card: { ...surfaces.card, padding: 24, gap: 16, borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.surface, minWidth: 0 },
   cardTitle: { fontSize: 22, lineHeight: 30, fontWeight: '700', color: colors.text, letterSpacing: -0.3 },
   smallTitle: { fontSize: 15, lineHeight: 23, fontWeight: '600', color: colors.text },
@@ -476,6 +478,7 @@ const styles = StyleSheet.create({
   textAction: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingVertical: 8 },
   textActionLabel: { color: colors.primary, fontSize: 13, fontWeight: '600' },
   historySection: { gap: 18 },
+  historyHeadingCopyCompact: { flexBasis: '100%', minWidth: 0 },
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'flex-start', gap: 4, padding: 4, borderRadius: 12, backgroundColor: colors.surfaceMuted },
   filter: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 9 },

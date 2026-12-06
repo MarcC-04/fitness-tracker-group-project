@@ -197,7 +197,7 @@ describe("Viewing and deleting private templates", () => {
 
 describe("Starting a workout from a template", () => {
     it("should pass verified ownership to one atomic database operation", async () => {
-        const workout = { id: newWorkoutId, user_id: userA, started_at: template.created_at, completed_at: null };
+        const workout = { id: newWorkoutId, user_id: userA, started_at: template.created_at, completed_at: null, template_name: "Push Day" };
         supabase.rpc.mockResolvedValue({ data: workout, error: null });
         const response = await call("post", `${base}/${templateId}/start`, {});
         expect(response.status).toBe(201);

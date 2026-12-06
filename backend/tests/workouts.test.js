@@ -718,4 +718,13 @@ describe("GET /api/workouts/:workoutId", () => {
             expect.stringContaining("workout_sets")
         );
     });
+
+    it("keeps the session's template name while excluding ownership and private columns", async () => {
+        const savedWorkout = { id: workoutId, started_at: "2026-12-06T14:30:39Z", completed_at: null,
+            template_name: "Push Day", workout_exercises: [] };
+        supabase.from.mockReturnValue(mockLookup({ ...savedWorkout, user_id: testUser.id, internal_note: "private" }));
+        const response = await request(app).get(`/api/workouts/${workoutId}`).set("Authorization", "Bearer test-token");
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual(savedWorkout);
+    });
 });

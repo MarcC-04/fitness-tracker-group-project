@@ -1,6 +1,6 @@
 import { getSession, getSessionGeneration, isSessionExpired, Session } from './session';
 
-export type WorkoutSummary = { id: string; started_at: string; completed_at: string | null };
+export type WorkoutSummary = { id: string; started_at: string; completed_at: string | null; template_name?: string | null };
 export type WorkoutSet = { id: string; set_number: number; reps: number; weight: number };
 export type WorkoutTarget = Omit<WorkoutSet, 'id'>;
 export type WorkoutExercise = {
@@ -51,8 +51,17 @@ export function nextSetValues(exercise: WorkoutExercise) {
 }
 export function summary(value: unknown): WorkoutSummary {
   const row = record(value);
+  if (row.template_name !== undefined && row.template_name !== null &&
+    (typeof row.template_name !== 'string' || !row.template_name.trim() || row.template_name.trim().length > 100)) {
+    throw new WorkoutError('Invalid workout template name.');
+  }
   return { id: id(row.id), started_at: date(row.started_at),
-    completed_at: row.completed_at === null ? null : date(row.completed_at) };
+    completed_at: row.completed_at === null ? null : date(row.completed_at),
+    ...(row.template_name === undefined ? {} : { template_name: typeof row.template_name === 'string' ? row.template_name.trim() : null }) };
+}
+export function workoutTitle(workout: Pick<WorkoutSummary, 'template_name' | 'started_at'>): string {
+  const timestamp = new Date(workout.started_at).toLocaleString();
+  return workout.template_name ? `${workout.template_name} · ${timestamp}` : timestamp;
 }
 export function history(value: unknown): WorkoutSummary[] {
   const rows = record(value).workouts;

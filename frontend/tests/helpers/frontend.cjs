@@ -177,7 +177,12 @@ function fixture(platform = 'web') {
       renderPending = true;
       queueMicrotask(() => { renderPending = false; driver?.render(); });
     }
-    const screenRouter = { ...router, replace(value) {
+    const screenRouter = { ...router, navigate(value) {
+      router.navigate(value);
+      if (value && typeof value === 'object' && value.pathname === '/workouts') {
+        params = value.params ?? {}; scheduleRender();
+      }
+    }, replace(value) {
       router.replace(value);
       if (value === '/workouts') { params = {}; scheduleRender(); }
       else if (value && typeof value === 'object' && ['/workouts', '/budget', '/food-log'].includes(value.pathname)) {
@@ -325,17 +330,31 @@ function fixture(platform = 'web') {
     const TestTabs = () => null; TestTabs.Screen = () => null;
     const RootLayout = load('src/app/_layout.tsx', {
       'react-native': native, 'expo-router': { Tabs: TestTabs, router: screenRouter },
+      'expo-router/head': () => null,
       '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': theme,
     }, globals).default;
-    const routeDefinitions = () => RootLayout().props.children.filter(node => node?.props?.name);
+    const rootNavigator = () => RootLayout().props.children.find(node => node.type === TestTabs);
+    const routeDefinitions = () => rootNavigator().props.children.filter(node => node?.props?.name);
     const configuredTabs = () => routeDefinitions().filter(node => node.props.options?.href !== null);
     driver = {
-      navigatorOptions() { return RootLayout().props; },
-      routeOptions(name) { return { ...RootLayout().props.screenOptions, ...routeDefinitions().find(node => node.props.name === name)?.props.options }; },
+      navigatorOptions() { return rootNavigator().props; },
+      routeOptions(name) { return { ...rootNavigator().props.screenOptions, ...routeDefinitions().find(node => node.props.name === name)?.props.options }; },
       tabs() { return configuredTabs().map(node => ({ name: node.props.name, title: node.props.options.title })); },
+      tabListeners(title, navigation) {
+        const tab = configuredTabs().find(node => node.props.options.title === title);
+        assert.ok(tab, `Missing tab ${title}`);
+        return typeof tab.props.listeners === 'function' ? tab.props.listeners({ navigation }) : tab.props.listeners;
+      },
       tab(title) { const tab = configuredTabs().find(node => node.props.options.title === title);
         assert.ok(tab, `Missing tab ${title}`);
-        return { disabled: false, onPress: () => screenRouter.navigate('/' + tab.props.name) }; },
+        return { disabled: false, onPress: () => {
+          let prevented = false;
+          const listeners = typeof tab.props.listeners === 'function' ? tab.props.listeners({
+            navigation: { navigate: (name, nextParams) => screenRouter.navigate({ pathname: '/' + name, params: nextParams }) },
+          }) : tab.props.listeners;
+          listeners?.tabPress?.({ preventDefault() { prevented = true; } });
+          if (!prevented) screenRouter.navigate('/' + tab.props.name);
+        } }; },
 
       routes, router: screenRouter,
       params: () => params,

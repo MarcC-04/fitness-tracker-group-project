@@ -17,6 +17,7 @@ type Props = {
 };
 
 export default function WorkoutStrengthPanel({ progress, width, fontScale, disabled, selection, onSelect, onViewWorkout }: Props) {
+  const stackedSelection = width < 520 || fontScale >= 1.4;
   const exercises = progress.data?.exercises ?? [];
   const exercise = exercises.find(item => selection.owner === progress.owner && item.name === selection.name) ?? exercises[0];
   const points = exercise?.points ?? [];
@@ -71,8 +72,8 @@ export default function WorkoutStrengthPanel({ progress, width, fontScale, disab
         <Text style={styles.hint}>WEIGHT (KG) · OLDEST TO NEWEST</Text>
         <StrengthChart points={points} selectedId={selected?.workout_id} width={width} fontScale={fontScale}
           disabled={disabled} onSelect={point => onSelect({ owner: progress.owner, name: exercise.name, workoutId: point.workout_id })} />
-        {selected ? <View style={styles.selectedSession}>
-          <View style={styles.copy}>
+        {selected ? <View style={[styles.selectedSession, stackedSelection && styles.selectedSessionCompact]}>
+          <View style={stackedSelection ? styles.selectedSessionCopyCompact : styles.copy}>
             <Text style={styles.label}>{completionDate(selected.completed_at)}</Text>
             <Text style={styles.body}>{weightLabel(selected.max_weight)} · heaviest performed set</Text>
           </View>
@@ -117,6 +118,8 @@ const styles = StyleSheet.create({
   weight: { color: colors.text, fontSize: 28, fontWeight: '700', lineHeight: 36, fontVariant: ['tabular-nums'] },
   selectedSession: { backgroundColor: colors.surfaceMuted, padding: 14, borderRadius: 12,
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 },
+  selectedSessionCompact: { flexDirection: 'column', flexWrap: 'nowrap', alignItems: 'stretch' },
+  selectedSessionCopyCompact: { minWidth: 0, gap: 5, flexShrink: 0 },
   empty: { minHeight: 250, alignItems: 'center', justifyContent: 'center', paddingVertical: 30, gap: 14 },
   emptyMark: { width: 58, height: 58, borderRadius: 18, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   emptySymbol: { fontSize: 30, fontWeight: '500', color: colors.primary },

@@ -19,6 +19,11 @@ alter table public.workout_exercises
     add column if not exists target_sets jsonb not null default '[]'::jsonb
         check (jsonb_typeof(target_sets) = 'array');
 
+-- Keep the source name on the session even after its template is deleted.
+alter table public.workouts
+    add column if not exists template_name text
+        check (template_name is null or char_length(btrim(template_name)) between 1 and 100);
+
 alter table public.workout_templates enable row level security;
 revoke all on table public.workout_templates
     from public, anon, authenticated, service_role;
@@ -34,10 +39,11 @@ set search_path = ''
 as $$
 declare
     plan jsonb;
+    source_name text;
     exercise jsonb;
     started public.workouts;
 begin
-    select template.exercises into plan
+    select template.exercises, template.name into plan, source_name
     from public.workout_templates as template
     where template.id = p_template_id and template.user_id = p_user_id;
 
@@ -45,8 +51,8 @@ begin
         raise sqlstate 'PT404' using message = 'Template not found.';
     end if;
 
-    insert into public.workouts (user_id)
-    values (p_user_id)
+    insert into public.workouts (user_id, template_name)
+    values (p_user_id, source_name)
     returning * into started;
 
     for exercise in select value from jsonb_array_elements(plan)

@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Button from './Button';
 import IconBadge from './IconBadge';
 import { colors, radii, spacing, typography } from '../constants/theme';
@@ -12,11 +12,14 @@ type Props = {
 
 // This panel lives inside Workouts; it does not add a route or a navigation tab.
 export default function WorkoutTemplates({ api, disabled, refreshDisabled, confirmation, onStart, onDelete, onConfirm, onKeep, onClose }: Props) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 720 || fontScale >= 1.4;
+
   return (
     <View style={styles.panel}>
-      <View style={styles.heading}>
+      <View style={[styles.heading, compact && styles.headingCompact]}>
         <View style={styles.headingCopy}><IconBadge name="layers-outline" /><Text accessibilityRole="header" style={styles.title}>Saved templates</Text></View>
-        <View style={styles.actions}>
+        <View style={[styles.actions, compact && styles.actionsCompact]}>
           <Button title="Refresh templates" icon="refresh-outline" variant="quiet" onPress={() => api.browseTemplates()} disabled={refreshDisabled} />
           <Button title="Close templates" icon="close-outline" variant="quiet" onPress={onClose} disabled={refreshDisabled} />
         </View>
@@ -58,10 +61,12 @@ export default function WorkoutTemplates({ api, disabled, refreshDisabled, confi
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: spacing.lg },
+  panel: { gap: spacing.lg, minWidth: 0, maxWidth: '100%' },
   heading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
-  headingCopy: { flexDirection: 'row', flexShrink: 1, alignItems: 'center', gap: spacing.md },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  headingCompact: { flexDirection: 'column', alignItems: 'stretch' },
+  headingCopy: { flexDirection: 'row', flexShrink: 0, minWidth: 0, maxWidth: '100%', alignItems: 'center', gap: spacing.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, minWidth: 0, maxWidth: '100%' },
+  actionsCompact: { flexDirection: 'column', alignItems: 'stretch', width: '100%' },
   list: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
   title: { ...typography.section, color: colors.text, flexShrink: 1 },
   name: { color: colors.text, fontSize: 16, fontWeight: '600' },

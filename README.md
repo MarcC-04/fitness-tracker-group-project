@@ -26,6 +26,11 @@ SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY from the same Supabase project.
 If .env already exists, preserve its values and add only missing settings.
 Keep the secret key exclusively on the backend. Automated tests need no real keys.
 
+For existing databases, run [backend/sql/workout-template-names.sql](backend/sql/workout-template-names.sql)
+once in the Supabase SQL editor to save template names with new workout sessions.
+It preserves existing workouts and keeps the saved name even if the template is later
+deleted. Fresh database setups include this change in `workout-templates.sql`.
+
 See [backend authentication](backend/AUTH.md) for login/logout endpoints, response
 formats, session behaviour and frontend/registration integration.
 

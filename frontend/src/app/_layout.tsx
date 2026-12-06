@@ -1,4 +1,5 @@
 import { Tabs, router } from 'expo-router';
+import Head from 'expo-router/head';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, type ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
@@ -40,6 +41,10 @@ function BrandTitle() {
 
 export default function RootLayout() {
   return (
+    <>
+    <Head>
+      <title>GetFitGetRich</title>
+    </Head>
     <Tabs
       backBehavior="history"
       screenOptions={{
@@ -65,6 +70,12 @@ export default function RootLayout() {
       />
       <Tabs.Screen
         name="workouts"
+        listeners={({ navigation }) => ({
+          tabPress: (event) => {
+            event.preventDefault();
+            navigation.navigate('workouts', { workoutId: undefined });
+          },
+        })}
         options={{ title: 'Workouts', tabBarIcon: tabIcon('barbell-outline') }}
       />
       <Tabs.Screen
@@ -93,5 +104,6 @@ export default function RootLayout() {
       <Tabs.Screen name="login" options={{ title: 'Log in', ...loggedOut, headerShown: false }} />
       <Tabs.Screen name="signup" options={{ title: 'Sign up', ...loggedOut, headerShown: false }} />
     </Tabs>
+    </>
   );
 }

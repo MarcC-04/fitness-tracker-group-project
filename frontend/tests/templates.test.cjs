@@ -21,7 +21,8 @@ async function setup({ detail = false, completed = false, count = 1, platform = 
   const workoutHandler = async (url, options) => {
     const parts = new URL(url).pathname.split('/').filter(Boolean);
     if (parts.length === 2) return reply(200, { workouts: [...workouts.values()].filter(row => row.user_id === f.user.id)
-      .map(({ id, started_at, completed_at }) => ({ id, started_at, completed_at })) });
+      .sort((a, b) => b.started_at.localeCompare(a.started_at) || b.id.localeCompare(a.id))
+      .map(({ id, started_at, completed_at, template_name }) => ({ id, started_at, completed_at, template_name })) });
     const workout = workouts.get(parts[2]);
     if (!workout || workout.user_id !== f.user.id) return reply(404, { error: 'Workout not found.' });
     if (options.method === 'GET') return reply(200, workout);
@@ -55,7 +56,7 @@ async function setup({ detail = false, completed = false, count = 1, platform = 
       templates.delete(template.id);
       return { status: 204, json() { throw new Error('204 has no JSON body'); } };
     }
-    const workout = { id: uuid(nextId++), user_id: f.user.id, started_at: '2026-11-24T10:00:00Z', completed_at: null,
+    const workout = { id: uuid(nextId++), user_id: f.user.id, template_name: template.name, started_at: '2026-11-24T10:00:00Z', completed_at: null,
       workout_exercises: template.exercises.map(exercise => ({ ...clone(exercise), id: uuid(nextId++), workout_sets: [] })) };
     workouts.set(workout.id, workout);
     const { workout_exercises, ...summary } = workout;
@@ -66,6 +67,24 @@ async function setup({ detail = false, completed = false, count = 1, platform = 
   const screen = await f.restore('workouts', undefined, detail ? { workoutId: source.id } : {});
   return { f, screen, source, workouts, templates, templateHandler, workoutHandler };
 }
+
+test('A template session keeps its name and start timestamp in history after the template is removed', async () => {
+  const { screen, workouts, templates } = await setup();
+  await screen.button('Saved templates').onPress(); await flush();
+  await screen.button('Start workout (Push Day)').onPress(); await flush();
+  const id = screen.params().workoutId;
+  assert.equal(workouts.get(id).template_name, 'Push Day');
+  assert.match(screen.text(), /Push Day/);
+  templates.clear();
+  screen.tab('Workouts').onPress(); await flush(); await flush();
+  assert.equal(screen.params().workoutId, undefined);
+  const expected = 'Push Day · ' + new Date(workouts.get(id).started_at).toLocaleString();
+  assert.ok(screen.text().includes(expected));
+  screen.button('Resume workout').onPress(); await flush();
+  assert.equal(screen.params().workoutId, id);
+  assert.match(screen.text(), /Push Day/);
+  screen.blur();
+});
 
 test('Templates open within Workouts, load privately on demand and show targets', async () => {
   const { f, screen, templates } = await setup();
