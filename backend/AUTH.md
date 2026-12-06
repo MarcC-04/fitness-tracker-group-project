@@ -233,6 +233,20 @@ Returns 200 with `{ "calories": 300, "protein": 30, "carbs": 15, "fat": 7.5 }`
 scaled by grams / 100, summed, and rounded to one decimal. An empty day returns
 zero for all four totals.
 
+### GET /api/food-logs/streaks?timezone=Europe%2FLondon
+
+Requires a single valid IANA time zone name, such as `Europe/London` or
+`UTC`. Missing or invalid values return 400. The response is
+`{ "currentStreak": 2, "longestStreak": 5, "loggedToday": false }`.
+
+Each distinct local calendar date with a food log counts as one day. Today is
+determined in the requested time zone, and future calendar dates are excluded.
+The current streak can end today or yesterday. It becomes zero after a full
+calendar day without a log. The longest streak covers all qualifying history,
+including the current streak. With no qualifying dates, both counts are zero
+and `loggedToday` is false. The endpoint recalculates from the user's stored
+logs, so backdated entries and deletions are reflected on the next request.
+
 ### DELETE /api/food-logs/:logId
 
 Deletes one of the verified user's entries. `logId` may be a positive integer or

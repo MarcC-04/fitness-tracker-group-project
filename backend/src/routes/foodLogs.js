@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { supabase } from "../supabase.js";
 import { requireAuth } from "../auth.js";
+import { foodStreaks, streakDateFormatter } from "../foodStreaks.js";
 
 const router = Router();
 const MAX_GRAMS = 5000;
@@ -127,6 +128,32 @@ router.get("/totals", async (req, res) => {
             totals[key] = Math.round(totals[key] * 10) / 10;
         }
         return res.status(200).json(totals);
+    } catch {
+        return databaseError(res);
+    }
+});
+
+router.get("/streaks", async (req, res) => {
+    const formatter = streakDateFormatter(req.query.timezone);
+    if (!formatter) return res.status(400).json({ error: "timezone must be a valid IANA time zone." });
+
+    const now = new Date();
+    try {
+        const rows = [];
+        let cursor;
+        // Advance by ID so deletions on earlier pages cannot shift later pages.
+        // Read until empty, since the server can return fewer rows than requested.
+        while (true) {
+            const page = supabase.from("food_logs").select("id, eaten_at")
+                .eq("user_id", req.user.id).order("id", { ascending: true }).limit(1000);
+            if (cursor !== undefined) page.gt("id", cursor);
+            const { data, error } = await page;
+            if (error || !Array.isArray(data)) return databaseError(res);
+            if (!data.length) break;
+            for (const row of data) rows.push(row);
+            cursor = data.at(-1).id;
+        }
+        return res.json(foodStreaks(rows, formatter, now));
     } catch {
         return databaseError(res);
     }

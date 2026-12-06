@@ -81,7 +81,7 @@ function createRouter(initialStack) {
   };
 }
 function fixture(platform = 'web') {
-  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], templateRequests: [], budgetRequests: [], foodRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
+  const f = { now: 2_000_000_000_000, raw: null, removed: 0, requests: [], profileRequests: [], workoutRequests: [], templateRequests: [], budgetRequests: [], foodRequests: [], streakRequests: [], progressRequests: [], viewport: { width: 1100, height: 800, fontScale: 1 }, allRequests: [], timers: new Map(),
     failRead: false, failWrite: false, failRemove: false };
   let nextTimer = 0;
   class Clock extends Date { static now() { return f.now; } }
@@ -115,6 +115,10 @@ function fixture(platform = 'web') {
         f.budgetRequests.push(call);
         return f.handleBudgetRequest(url, options);
       }
+      if (url.includes('/api/food-logs/streaks?')) {
+        f.streakRequests.push(call);
+        return f.handleStreakRequest(url, options);
+      }
       if (url.includes('/api/foods') || url.includes('/api/food-logs')) {
         f.foodRequests.push(call);
         return f.handleFoodRequest(url, options);
@@ -131,6 +135,7 @@ function fixture(platform = 'web') {
   f.handleChatRequest = async () => { throw new Error('Configure a mocked coach response.'); };
   f.handleBudgetRequest = async () => { throw new Error('Configure a mocked budget response.'); };
   f.handleFoodRequest = async () => { throw new Error('Configure a mocked food response.'); };
+  f.handleStreakRequest = async () => response(200, { currentStreak: 0, longestStreak: 0, loggedToday: false });
   f.handleWorkoutRequest = async () => response(200, { workouts: [] });
   f.handleProgressRequest = async () => response(200, { completed_workouts: [], exercises: [] });
   f.handleTemplateRequest = async () => response(200, { templates: [], offset: 0, limit: 50 });
@@ -282,12 +287,12 @@ function fixture(platform = 'web') {
       '../hooks/useProfile': profileHook, './budget': budgetApi,
     }, globals);
     f.dashboardApi = dashboardApi;
-    const dashboardHook = load('src/hooks/useDashboardData.ts', {
-      react: hooks, '../lib/budget': budgetApi, '../lib/dashboard': dashboardApi,
-      '../lib/session': f.api, './useWorkouts': workoutHook,
-    }, globals);
     const foodLogApi = load('src/lib/foodLog.ts', { './budget': budgetApi, './session': f.api }, globals);
     f.foodLogApi = foodLogApi;
+    const dashboardHook = load('src/hooks/useDashboardData.ts', {
+      react: hooks, '../lib/budget': budgetApi, '../lib/dashboard': dashboardApi,
+      '../lib/session': f.api, '../lib/foodLog': foodLogApi, './useWorkouts': workoutHook,
+    }, globals);
     const foodLogHook = load('src/hooks/useFoodLog.ts', {
       react: hooks, '../lib/session': f.api, '../lib/foodLog': foodLogApi,
     }, globals);
