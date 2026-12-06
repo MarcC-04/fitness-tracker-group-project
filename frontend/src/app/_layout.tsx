@@ -15,11 +15,34 @@ function tabIcon(name: IconName) {
 }
 
 function CoachShortcut() {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Open AI Fitness Coach"
-    onPress={() => router.navigate('/aisupportbot')}
-    style={({ pressed }) => ({ minWidth: 44, minHeight: 44, marginRight: 8, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Open AI Fitness Coach"
+      onPress={() => router.navigate('/aisupportbot')}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: 44,
+        marginRight: 8,
+        gap: 6,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+    <Text
+      style={{
+      color: colors.onDark,
+      fontSize: 13,
+      fontWeight: '800',
+      letterSpacing: -0.1,
+    }}
+    >
+      AI Fitness Coach
+    </Text>
     <Ionicons name="chatbubbles-outline" size={23} color={colors.onDark} />
-  </Pressable>;
+    </Pressable>
+  );
 }
 
 function bmrBackButton() {
@@ -34,9 +57,26 @@ function bmrBackButton() {
 const loggedOut = { href: null, tabBarStyle: { display: 'none' as const } };
 
 function BrandTitle() {
-  return <Text accessibilityLabel="GetFitGetRich" style={{ color: colors.onDark, fontSize: 26, fontWeight: '700', letterSpacing: -0.5 }}>
-    getfit<Text style={{ color: colors.accent }}>getrich</Text>
-  </Text>;
+  return (
+    <Pressable    //When user presses the logo , it navigates back to the dashboard
+      accessibilityRole="button"
+      accessibilityLabel="Go to dashboard"
+      onPress={() => router.navigate('/dashboard')}
+      style={({ pressed }) => ({
+      })}
+    >
+      <Text
+        style={{
+          color: colors.onDark,
+          fontSize: 26,
+          fontWeight: '700',
+          letterSpacing: -0.5,
+        }}
+      >
+        getfit<Text style={{ color: colors.accent }}>getrich</Text>
+      </Text>
+    </Pressable>
+  );
 }
 
 export default function RootLayout() {
