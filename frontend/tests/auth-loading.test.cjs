@@ -127,7 +127,8 @@ for (const failure of ['bad-json', 'missing-session']) {
       : response(200, {});
     await screen.button('Log in').onPress();
     assert.equal(screen.button('Log in').disabled, false);
-    assert.ok(screen.text().includes("Can't reach"));
+    assert.match(screen.text(), /invalid login response/);
+    assert.doesNotMatch(screen.text(), /Can't reach/);
     assert.equal(f.raw, null);
     assert.deepEqual(screen.routes, []);
     assert.equal(f.timers.size, 0);

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, type TextInput } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import AuthLayout from '../components/AuthLayout';
 import Button from '../components/Button';
@@ -19,6 +19,8 @@ export default function LoginScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
+  const passwordRef = useRef<TextInput>(null);
 
   // Tabs keep Login mounted, so listen for session changes even while hidden.
   useEffect(() => subscribeToSessionClear(() => {
@@ -27,6 +29,8 @@ export default function LoginScreen() {
   }), []);
 
   async function handleSubmit() {
+    // Keyboard events can repeat before the loading state has rendered.
+    if (submitting.current) return;
     const found: Errors = {};
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) found.email = 'Enter a valid email address.';
     if (password.length === 0) found.password = 'Enter your password.';
@@ -34,13 +38,18 @@ export default function LoginScreen() {
     setMessage('');
     if (Object.keys(found).length > 0) return;
 
+    submitting.current = true;
     setLoading(true);
+    let responseReceived = false;
     try {
       const { res, data } = await authRequest(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
-      }, async (res) => ({ res, data: res.status === 200 ? await res.json() : null }));
+      }, async (res) => {
+        responseReceived = true;
+        return { res, data: res.status === 200 ? await res.json() : null };
+      });
 
       if (res.status === 200) {
         await saveSession({
@@ -64,8 +73,11 @@ export default function LoginScreen() {
         ? 'Unable to save your session. Check device storage and try again.'
         : error instanceof AuthRequestTimeoutError
           ? 'Request timed out. Check your connection and try again.'
-          : "Can't reach the server. Is the backend running?");
+          : responseReceived
+            ? 'The server returned an invalid login response. Please try again.'
+            : "Can't reach the server. Is the backend running?");
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }
@@ -81,13 +93,19 @@ export default function LoginScreen() {
         autoCapitalize="none"
         keyboardType="email-address"
         autoComplete="email"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
         error={errors.email}
       />
       <TextField
         label="Password"
+        inputRef={passwordRef}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
+        returnKeyType="go"
+        onSubmitEditing={handleSubmit}
         error={errors.password}
       />
 
