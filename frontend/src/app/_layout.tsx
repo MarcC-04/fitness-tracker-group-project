@@ -136,7 +136,7 @@ export default function RootLayout() {
       <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
       <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
 
-      <Tabs.Screen name="bmrcalculator" options={{ title: 'BMR Calculator', href: null, headerLeft: bmrBackButton }} />
+      <Tabs.Screen name="bmrcalculator" options={{ title: 'BMR Calculator', href: null}} />
       <Tabs.Screen name="aisupportbot" options={{ title: 'AI Fitness Coach', href: null }} />
 
       {/* Logged-out pages: no tab bar */}
