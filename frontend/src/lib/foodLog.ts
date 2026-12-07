@@ -5,6 +5,7 @@ export type Nutrition = { calories: number; protein: number; carbs: number; fat:
 export type Food = Nutrition & { id: number; name: string };
 export type FoodInput = Nutrition & { name: string };
 export type FoodLogEntry = { id: number | string; food_id: number; grams: number; eaten_at: string; food: Food };
+export type FoodStreaks = { currentStreak: number; longestStreak: number; loggedToday: boolean };
 
 export const MAX_GRAMS = 5000;
 export const MACRO_LIMITS: Nutrition = { calories: 1000, protein: 100, carbs: 100, fat: 100 };
@@ -14,6 +15,21 @@ export const FoodLogError = BudgetError;
 export function foodLogRequest(session: Session, generation: number, signal: AbortSignal,
   path: string, method = 'GET', body?: object) {
   return budgetRequest(session, generation, signal, path, method, body, 'food log');
+}
+
+export async function fetchFoodStreaks(session: Session, generation: number, signal: AbortSignal,
+  timezone: string): Promise<FoodStreaks> {
+  if (!timezone) throw new FoodLogError('Unable to determine your device time zone.');
+  const value = await foodLogRequest(session, generation, signal,
+    `/api/food-logs/streaks?timezone=${encodeURIComponent(timezone)}`);
+  const row = record(value, 'Invalid food logging streak response.');
+  const { currentStreak, longestStreak, loggedToday } = row;
+  if (typeof currentStreak !== 'number' || !Number.isSafeInteger(currentStreak) || currentStreak < 0 ||
+    typeof longestStreak !== 'number' || !Number.isSafeInteger(longestStreak) || longestStreak < currentStreak ||
+    typeof loggedToday !== 'boolean' || (loggedToday && currentStreak === 0)) {
+    throw new FoodLogError('Invalid food logging streak response.');
+  }
+  return { currentStreak, longestStreak, loggedToday };
 }
 
 // Local wall-clock time with its UTC offset, e.g. 2026-07-01T00:00:00+01:00.

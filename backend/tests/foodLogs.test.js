@@ -10,7 +10,7 @@ const userB = { id: "00000000-0000-0000-0000-000000000098", email: "b@example.co
 const testDate = "2026-01-01";
 const food = { calories: 200, protein: 20, carbs: 10, fat: 5 };
 const entry = { food_id: 1, grams: 150, eaten_at: `${testDate}T12:00:00.000Z` };
-const endpoints = [["post", "/api/food-logs"], ["get", "/api/food-logs"], ["get", "/api/food-logs/totals"], ["delete", "/api/food-logs/1"]];
+const endpoints = [["post", "/api/food-logs"], ["get", "/api/food-logs"], ["get", "/api/food-logs/totals"], ["get", "/api/food-logs/streaks"], ["delete", "/api/food-logs/1"]];
 let getUser;
 let query;
 let foodLookup;
@@ -89,6 +89,97 @@ describe.each(endpoints)("%s %s authentication", (method, path) => {
         const response = await authenticated(method, path).query({ date: testDate }).send(entry);
         expect(response.status).toBe(429);
         expect(supabase.from).not.toHaveBeenCalled();
+    });
+});
+
+describe("GET /api/food-logs/streaks", () => {
+    const path = "/api/food-logs/streaks";
+
+    function mockPages(rows, pageSize = 1000) {
+        const pages = [];
+        supabase.from.mockImplementation(() => {
+            let owner;
+            let cursor = 0;
+            const page = {
+                select: vi.fn().mockReturnThis(),
+                eq: vi.fn((column, value) => { owner = value; return page; }),
+                order: vi.fn().mockReturnThis(),
+                gt: vi.fn((column, value) => { cursor = value; return page; }),
+                limit: vi.fn().mockReturnThis(),
+                then: (resolve) => resolve({
+                    data: rows.filter(row => row.user_id === owner && row.id > cursor).slice(0, pageSize),
+                    error: null,
+                }),
+            };
+            pages.push(page);
+            return page;
+        });
+        return pages;
+    }
+
+    it.each([undefined, "", "Mars/Olympus", "+01:00", ["UTC", "Europe/London"]])(
+        "rejects missing or invalid timezone %# before querying", async (timezone) => {
+            const response = await authenticated("get", path).query(timezone === undefined ? {} : { timezone });
+            expect(response.status).toBe(400);
+            expect(response.body).toEqual({ error: "timezone must be a valid IANA time zone." });
+            expect(supabase.from).not.toHaveBeenCalled();
+        }
+    );
+
+    it("returns zero streaks for an empty history", async () => {
+        mockPages([]);
+        const response = await authenticated("get", path).query({ timezone: "UTC" });
+        expect(response.status).toBe(200);
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(response.body).toEqual({ currentStreak: 0, longestStreak: 0, loggedToday: false });
+    });
+
+    it("reads every capped page with the verified owner and ignores a forged user ID", async () => {
+        const today = new Date().toISOString().slice(0, 10);
+        const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+        const pages = mockPages([
+            { id: 1, user_id: userA.id, eaten_at: `${yesterday}T12:00:00Z` },
+            { id: 2, user_id: userB.id, eaten_at: `${today}T12:00:00Z` },
+            { id: 3, user_id: userA.id, eaten_at: `${yesterday}T13:00:00Z` },
+            { id: 4, user_id: userA.id, eaten_at: `${today}T12:00:00Z` },
+        ], 1);
+        const [first, second] = await Promise.all([
+            authenticated("get", path).query({ timezone: "UTC", user_id: userB.id }),
+            authenticated("get", path, "token-b").query({ timezone: "UTC", user_id: userA.id }),
+        ]);
+        expect(first.status).toBe(200);
+        expect(first.body).toEqual({ currentStreak: 2, longestStreak: 2, loggedToday: true });
+        expect(second.status).toBe(200);
+        expect(second.body).toEqual({ currentStreak: 1, longestStreak: 1, loggedToday: true });
+        expect(pages).toHaveLength(6);
+        for (const page of pages) {
+            expect(page.select).toHaveBeenCalledExactlyOnceWith("id, eaten_at");
+            expect(page.order).toHaveBeenCalledExactlyOnceWith("id", { ascending: true });
+            expect(page.limit).toHaveBeenCalledExactlyOnceWith(1000);
+        }
+        const ownerPages = owner => pages.filter(page => page.eq.mock.calls[0]?.[1] === owner);
+        for (const [owner, cursors] of [[userA.id, [1, 3, 4]], [userB.id, [2]]]) {
+            const scopedPages = ownerPages(owner);
+            expect(scopedPages).toHaveLength(cursors.length + 1);
+            for (const page of scopedPages) expect(page.eq).toHaveBeenCalledExactlyOnceWith("user_id", owner);
+            expect(scopedPages.flatMap(page => page.gt.mock.calls)).toEqual(cursors.map(id => ["id", id]));
+        }
+        expect(supabase.from.mock.calls).toEqual(pages.map(() => ["food_logs"]));
+    });
+
+    it.each(["returned", "thrown"])("returns a generic error for a %s database failure after a successful page", async (mode) => {
+        mockPages([{ id: 1, user_id: userA.id, eaten_at: "2026-01-01T12:00:00Z" }], 1);
+        const firstPage = supabase.from.getMockImplementation();
+        supabase.from.mockImplementationOnce(firstPage).mockImplementationOnce(() => {
+            if (mode === "thrown") throw new Error("Private diagnostic");
+            const page = firstPage();
+            page.then = resolve => resolve({ data: null, error: { message: "Private diagnostic" } });
+            return page;
+        });
+        const response = await authenticated("get", path).query({ timezone: "UTC" });
+        expect(response.status).toBe(500);
+        expect(response.body).toEqual({ error: "Could not access food logs. Please try again later." });
+        expect(response.headers["cache-control"]).toBe("no-store");
     });
 });
 

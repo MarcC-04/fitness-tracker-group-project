@@ -22,19 +22,21 @@ function setup(platform = 'web') {
 function progress(screen) { return screen.nodes().find(n => n.props?.accessibilityRole === 'progressbar').props; }
 const tidy = value => JSON.parse(JSON.stringify(value));
 
-test('Dashboard waits for verified auth and loads all three independent read-only sections', async () => {
-  const f = setup(), auth = deferred(), profile = deferred(), budget = deferred(), workouts = deferred();
+test('Dashboard waits for verified auth and loads all four independent read-only sections', async () => {
+  const f = setup(), auth = deferred(), profile = deferred(), budget = deferred(), workouts = deferred(), streak = deferred();
   f.handleRequest = () => auth.promise;
   f.handleProfileRequest = () => profile.promise;
   f.handleBudgetRequest = () => budget.promise;
   f.handleWorkoutRequest = () => workouts.promise;
+  f.handleStreakRequest = () => streak.promise;
   const screen = await f.restore('dashboard');
   assert.match(screen.text(), /Checking your session/);
-  assert.equal(f.profileRequests.length + f.budgetRequests.length + f.workoutRequests.length, 0);
+  assert.equal(f.profileRequests.length + f.budgetRequests.length + f.workoutRequests.length + f.streakRequests.length, 0);
   auth.resolve(response(200, { user: f.user })); await settle();
   assert.match(screen.text(), /Loading your profile/);
   assert.match(screen.text(), /Loading your weekly budget/);
   assert.match(screen.text(), /Loading your workouts/);
+  assert.match(screen.text(), /Loading your food logging streak/);
   profile.resolve(response(200, { profile: { id: f.user.id, ...f.profile } })); await settle();
   assert.match(screen.text(), /Welcome back, Alex/);
   assert.match(screen.text(), /Build muscle/); assert.match(screen.text(), /Beginner fitness level/);
@@ -42,12 +44,64 @@ test('Dashboard waits for verified auth and loads all three independent read-onl
   assert.match(screen.text(), /47\.66/); assert.match(screen.text(), /Loading your workouts/);
   workouts.resolve(response(200, { workouts: [workout(1)] })); await settle();
   assert.match(screen.text(), /Latest completion/);
-  const reads = [...f.profileRequests, ...f.budgetRequests, ...f.workoutRequests];
-  assert.equal(reads.length, 3);
+  assert.match(screen.text(), /Loading your food logging streak/);
+  streak.resolve(response(200, { currentStreak: 2, longestStreak: 5, loggedToday: true })); await settle();
+  assert.match(screen.text(), /Current streak 2 days.*Personal best 5 days/);
+  const reads = [...f.profileRequests, ...f.budgetRequests, ...f.workoutRequests, ...f.streakRequests];
+  assert.equal(reads.length, 4);
   assert.ok(reads.every(call => call.method === 'GET' && call.headers.Authorization === 'Bearer synthetic-token'));
   assert.equal(new URL(f.budgetRequests[0].url).pathname, '/api/food-purchases/weekly');
   assert.equal(new URL(f.budgetRequests[0].url).searchParams.get('week'), week);
   screen.blur(); assert.equal(f.timers.size, 0);
+});
+
+test('Food streak card follows the welcome banner and reloads on return from Food Log', async () => {
+  const previousTZ = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const f = setup();
+    const router = createRouter(['/dashboard']);
+    const screen = await f.restore('dashboard', router);
+    const sections = screen.nodes().map(n => n.props?.testID);
+    assert.deepEqual(Array.from(screen.render().props.children.slice(0, 2), node => node.props.testID),
+      ['dashboard-welcome', 'dashboard-food-streak']);
+    assert.ok(sections.indexOf('dashboard-food-streak') < sections.indexOf('dashboard-profile'));
+    assert.ok(screen.nodes().some(n => n.type === 'icon' && n.props.name === 'flame' && n.props.color === '#EA580C'));
+    assert.match(screen.text(), /Current streak 0 days.*Personal best 0 days.*Log food today to start a streak/);
+    assert.match(f.streakRequests[0].url, /\/api\/food-logs\/streaks\?timezone=America%2FNew_York$/);
+    screen.button('Log food').onPress();
+    assert.equal(router.stack.at(-1), '/food-log');
+    screen.blur();
+    f.handleStreakRequest = async () => response(200, { currentStreak: 1, longestStreak: 4, loggedToday: true });
+    router.back();
+    screen.focus(); await settle();
+    assert.equal(f.streakRequests.length, 2);
+    assert.match(screen.text(), /Current streak 1 day .*Personal best 4 days.*You logged food today/);
+    const textColor = text => [screen.nodes().find(n => n.type === 'text' && n.props.children === text).props.style]
+      .flat().filter(Boolean).at(-1).color;
+    assert.equal(textColor('1 day'), '#EA580C');
+    assert.equal(textColor('Current streak'), '#152338');
+    assert.equal(textColor('4 days'), '#18395c');
+    screen.blur();
+  } finally { if (previousTZ === undefined) delete process.env.TZ; else process.env.TZ = previousTZ; }
+});
+
+test('Food streak errors leave the dashboard usable and support retry', async () => {
+  const f = setup();
+  f.handleStreakRequest = async () => response(503);
+  const screen = await f.restore('dashboard');
+  assert.match(screen.text(), /Unable to load your food logging streak/);
+  assert.match(screen.text(), /Welcome back, Alex.*Latest completion/);
+  screen.button('Log food');
+  f.handleStreakRequest = async () => response(200, { currentStreak: 3, longestStreak: 2, loggedToday: false });
+  screen.button('Retry loading streak').onPress(); await settle();
+  assert.match(screen.text(), /Unable to load your food logging streak/);
+  assert.doesNotMatch(screen.text(), /Current streak/);
+  f.handleStreakRequest = async () => response(200, { currentStreak: 3, longestStreak: 4, loggedToday: false });
+  screen.button('Retry loading streak').onPress(); await settle();
+  assert.match(screen.text(), /Current streak 3 days.*Personal best 4 days.*Log food today to keep your streak going/);
+  assert.equal(f.streakRequests.length, 3);
+  screen.blur();
 });
 
 for (const [name, budget, spent, expected, percent] of [
@@ -154,9 +208,9 @@ test('Foreign profile and inconsistent weekly data are rejected without hiding w
   assert.match(screen.text(), /Latest completion/); screen.blur();
 });
 
-for (const section of ['profile', 'budget', 'workouts']) test(`${section} 401 delegates to shared auth, stops retrying and permits manual recovery`, async () => {
+for (const section of ['profile', 'budget', 'workouts', 'streak']) test(`${section} 401 delegates to shared auth, stops retrying and permits manual recovery`, async () => {
   const f = setup();
-  const key = { profile: 'handleProfileRequest', budget: 'handleBudgetRequest', workouts: 'handleWorkoutRequest' }[section];
+  const key = { profile: 'handleProfileRequest', budget: 'handleBudgetRequest', workouts: 'handleWorkoutRequest', streak: 'handleStreakRequest' }[section];
   const original = f[key]; f[key] = async () => response(401);
   const screen = await f.restore('dashboard'); await settle();
   assert.equal(f.requests.length, 2); assert.ok(f.raw); assert.deepEqual(screen.routes, []);
@@ -209,7 +263,7 @@ test('A failed logout preserves the overview and disables all actions while pend
   const f = setup(); const screen = await f.restore('dashboard'); const pending = deferred();
   f.handleRequest = () => pending.promise;
   const result = screen.button('Log out').onPress(); await settle();
-  for (const title of ['Profile', 'Food Budget', 'Food Log', 'Open workouts', 'View latest completed workout']) {
+  for (const title of ['Profile', 'Food Budget', 'Food Log', 'Log food', 'Open workouts', 'View latest completed workout']) {
     assert.equal(screen.button(title).disabled, true);
   }
   pending.resolve(response(503)); await result; await settle();
@@ -272,15 +326,31 @@ test('Date calculations use local Monday-Sunday boundaries and completion times 
   screen.blur();
 });
 
-test('An open Dashboard advances the week at local midnight and reloads only the budget section', async () => {
+test('An open Dashboard advances the week at local midnight and reloads budget and streak', async () => {
   const f = setup(); f.now = new Date(2026, 10, 22, 23, 59, 59).getTime();
   f.raw = JSON.stringify({ ...f.saved(), expires_at: f.now / 1000 + 86400 });
   const screen = await f.restore('dashboard'); const before = [f.profileRequests.length, f.workoutRequests.length];
   assert.equal(new URL(f.budgetRequests.at(-1).url).searchParams.get('week'), week);
   await f.advance(1100); await settle();
   assert.equal(new URL(f.budgetRequests.at(-1).url).searchParams.get('week'), '2026-11-23');
+  assert.equal(f.streakRequests.length, 2);
   assert.deepEqual([f.profileRequests.length, f.workoutRequests.length], before);
   assert.match(screen.text(), /23 Nov 2026/); screen.blur(); assert.equal(f.timers.size, 0);
+});
+
+test('A local midnight within the same week refreshes just the streak and clears the logged-today message', async () => {
+  const f = setup(); f.now = new Date(2026, 10, 20, 23, 59, 59).getTime();
+  f.raw = JSON.stringify(f.saved());
+  f.handleStreakRequest = async () => response(200, { currentStreak: 2, longestStreak: 2, loggedToday: true });
+  const screen = await f.restore('dashboard');
+  assert.match(screen.text(), /You logged food today/);
+  f.handleStreakRequest = async () => response(200, { currentStreak: 2, longestStreak: 2, loggedToday: false });
+  const before = [f.profileRequests.length, f.budgetRequests.length, f.workoutRequests.length];
+  await f.advance(1100); await settle();
+  assert.deepEqual([f.profileRequests.length, f.budgetRequests.length, f.workoutRequests.length], before);
+  assert.equal(f.streakRequests.length, 2);
+  assert.match(screen.text(), /Log food today to keep your streak going/);
+  screen.blur();
 });
 
 for (const offset of ['2026-11-15T23:30:00-08:00', '2026-11-16T00:30:00+13:00']) {
@@ -300,9 +370,8 @@ for (const complete of [true, false]) {
   test(`Profile ${complete ? 'details follow' : 'setup precedes'} the weekly summaries`, async () => {
     const f = setup(); if (!complete) f.profile.goal = null;
     const screen = await f.restore('dashboard');
-    const sections = screen.nodes().filter(n => n.props?.testID?.startsWith('dashboard-'));
-    assert.deepEqual(sections.map(n => n.props.testID), complete
-      ? ['dashboard-wide', 'dashboard-profile'] : ['dashboard-profile', 'dashboard-wide']);
+    const summaries = screen.nodes().map(n => n.props?.testID).filter(id => id === 'dashboard-wide' || id === 'dashboard-profile');
+    assert.deepEqual(summaries, complete ? ['dashboard-wide', 'dashboard-profile'] : ['dashboard-profile', 'dashboard-wide']);
     screen.button('Profile'); screen.button('Food Log'); screen.button('Workout Progress');
     screen.button('Open workouts').onPress(); assert.equal(screen.routes.at(-1), '/workouts');
     assert.equal(f.workoutRequests.filter(call => call.method !== 'GET').length, 0);

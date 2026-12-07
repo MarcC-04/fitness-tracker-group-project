@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BudgetError, budgetRequest, localToday, weeklyBudget, weekOf } from '../lib/budget';
 import { dashboardProfile } from '../lib/dashboard';
+import { fetchFoodStreaks } from '../lib/foodLog';
 import { getSessionGeneration, isSessionExpired, Session } from '../lib/session';
 import { useWorkouts } from './useWorkouts';
 
@@ -14,8 +15,8 @@ const readBudget: Reader<ReturnType<typeof weeklyBudget>> = async (session, gene
 // Small read-only adapter for independent Dashboard sections. Requests reuse the
 // existing authenticated transport; the shared session hook owns auth and logout.
 function useDashboardSection<T>(session: Session | null, retryAuthentication: () => void,
-  key: string, read: Reader<T>, failure: string) {
-  const owner = session ? `${getSessionGeneration()}:${session.user.id}:${session.access_token}:${key}` : '';
+  key: string, read: Reader<T>, failure: string, refreshKey = '') {
+  const owner = session ? `${getSessionGeneration()}:${session.user.id}:${session.access_token}:${key}:${refreshKey}` : '';
   const [state, setState] = useState<State<T>>({ owner: '', data: null, loading: false, error: '' });
   const [retry, setRetry] = useState(0);
   const ownerRef = useRef(owner);
@@ -73,6 +74,11 @@ export function useDashboardData(session: Session | null, retryAuthentication: (
     'Unable to load your profile. Check your connection and try again.');
   const budget = useDashboardSection(session, retryAuthentication, week, readBudget,
     'Unable to load your weekly budget. Check your connection and try again.');
+  // The shared session guard re-verifies on dashboard focus and app resume.
+  // Include the local day so the midnight timer also refreshes this section.
+  const timezone = session ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+  const streak = useDashboardSection(session, retryAuthentication, timezone, fetchFoodStreaks,
+    'Unable to load your food logging streak. Check your connection and try again.', today);
   const workouts = useWorkouts(session, retryAuthentication);
-  return { profile, budget, workouts, week };
+  return { profile, budget, streak, workouts, week };
 }
