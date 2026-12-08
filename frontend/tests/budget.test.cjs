@@ -365,14 +365,14 @@ for (const platform of ['web', 'ios', 'android']) test(`${platform} uses cross-p
   screen.blur();
 });
 
-test('Dashboard links to Budget, whose Food Log shortcut opens the protected diary', async () => {
+test('Dashboard links to Budget, where the Food Log tab opens the protected diary', async () => {
   const f = fixture(); f.raw = JSON.stringify(f.saved()); server(f);
   const router = createRouter(['/dashboard']); const dashboard = await f.restore('dashboard', router);
   dashboard.button('Food Budget').onPress(); assert.deepEqual(router.stack, ['/dashboard', '/budget']); dashboard.blur();
   const screen = await f.restore('budget', router, { week }); await settle();
-  assert.equal(screen.button('Food Log').variant ?? 'primary', 'primary');
-  screen.button('Food Log').onPress();
-  assert.deepEqual(router.stack, ['/dashboard', '/budget', '/food-log']);
+  screen.tab('Food Log').onPress();
+  assert.equal(router.stack.at(-1), '/food-log');
+  assert.ok(!screen.buttons().some(button => button.title === 'Food Log'));
   assert.ok(!screen.buttons().some(button => button.title === 'Dashboard'));
   assert.equal(f.budgetRequests.filter(call => call.method !== 'GET').length, 0);
   screen.blur();

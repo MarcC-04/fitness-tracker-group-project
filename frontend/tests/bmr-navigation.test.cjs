@@ -12,7 +12,7 @@ function fill(screen, gender = 'Male') {
 for (const platform of ['web','ios','android']) test(`${platform}: Profile opens BMR while navigation retains exactly five tabs`, async () => {
   const f = fixture(platform); f.raw = JSON.stringify(f.saved()); const router = createRouter(['/profile']);
   const profile = await f.restore('profile', router);
-  assert.deepEqual(Array.from(profile.tabs(), t => t.title), ['Home','Workouts','Budget','Profile','Info']);
+  assert.deepEqual(Array.from(profile.tabs(), t => t.title), ['Home','Workouts','Food Log','Budget','Profile']);
   assert.equal(profile.routeOptions('bmrcalculator').href, null);
   profile.button('BMR Calculator').onPress(); assert.deepEqual(router.stack, ['/profile','/bmrcalculator']); profile.blur();
   const bmr = await f.restore('bmrcalculator',router); assert.match(bmr.text(), /BMR Calculator/);
@@ -55,5 +55,41 @@ test('The installed Expo tab router returns from BMR to its caller with the actu
     for (const name of [caller,'bmrcalculator']) state = router.getStateForAction(state, { type: 'NAVIGATE', payload: { name } }, options);
     state = router.getStateForAction(state, { type: 'GO_BACK' }, options);
     assert.equal(state.routes[state.index].name, caller);
+  }
+});
+
+for (const platform of ['web', 'ios', 'android']) test(`${platform}: Info moves to Profile while Food Log is a primary tab`, async () => {
+  const f = fixture(platform); f.raw = JSON.stringify(f.saved());
+  const router = createRouter(['/profile']);
+  const profile = await f.restore('profile', router);
+  assert.deepEqual(Array.from(profile.tabs(), tab => tab.name), ['dashboard', 'workouts', 'food-log', 'budget', 'profile']);
+  assert.equal(profile.routeOptions('info').href, null);
+  profile.button('Info & help').onPress();
+  assert.equal(router.stack.at(-1), '/info');
+  profile.blur();
+  const info = f.screen('info', router);
+  assert.match(info.text(), /About GetFitGetRich/);
+  info.button('Go to Profile').onPress();
+  assert.equal(router.stack.at(-1), '/profile');
+  info.tab('Food Log').onPress();
+  assert.equal(router.stack.at(-1), '/food-log');
+  assert.equal(f.allRequests.filter(call => call.method && call.method !== 'GET').length, 0);
+});
+
+test('Food Log and hidden Info participate in tab Back history without duplicate screens', () => {
+  const { TabRouter } = require('../node_modules/expo-router/build/react-navigation/routers/TabRouter.js');
+  const screen = fixture().screen('profile');
+  const names = ['dashboard', 'workouts', 'food-log', 'budget', 'profile', 'info', 'bmrcalculator', 'aisupportbot'];
+  const router = TabRouter({ backBehavior: screen.navigatorOptions().backBehavior });
+  const options = { routeNames: names, routeParamList: {}, routeGetIdList: {} };
+  let state = router.getInitialState(options);
+  for (const name of ['profile', 'info', 'food-log', 'budget', 'food-log']) {
+    state = router.getStateForAction(state, { type: 'NAVIGATE', payload: { name } }, options);
+  }
+  assert.equal(state.routes.length, names.length);
+  assert.equal(new Set(state.history.map(entry => entry.key)).size, state.history.length);
+  for (const expected of ['budget', 'info', 'profile', 'dashboard']) {
+    state = router.getStateForAction(state, { type: 'GO_BACK' }, options);
+    assert.equal(state.routes[state.index].name, expected);
   }
 });

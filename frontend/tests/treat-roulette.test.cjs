@@ -85,6 +85,25 @@ test('Food Budget exposes the new route without modifying its week', async () =>
   screen.button('Spin Your Savings').onPress();
   assert.equal(screen.routes.at(-1), '/treat-roulette'); assert.equal(screen.params().week, '2026-11-16'); screen.blur();
 });
+
+for (const width of [320, 390, 1440]) test(`Budget has one labelled Spin shortcut before data loads at ${width}px`, async () => {
+  const f = fixture(); f.raw = JSON.stringify(f.saved());
+  f.viewport.width = width;
+  f.handleBudgetRequest = (url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('Cancelled')));
+  });
+  const screen = await f.restore('budget', undefined, { week: '2026-11-16' }); await settle();
+  assert.match(screen.text(), /Loading purchases and weekly budget/);
+  const shortcuts = screen.buttons().filter(button => button.title === 'Spin Your Savings');
+  assert.equal(shortcuts.length, 1);
+  assert.equal(shortcuts[0].icon, 'gift-outline');
+  assert.equal(shortcuts[0].variant ?? 'primary', 'primary');
+  shortcuts[0].onPress();
+  assert.equal(screen.routes.at(-1), '/treat-roulette');
+  assert.equal(screen.params().week, '2026-11-16');
+  assert.equal(f.allRequests.filter(call => call.method && call.method !== 'GET').length, 0);
+  screen.blur();
+});
 for (const target of [null, 0, 1000]) test(`Unset, zero or exhausted budgets offer a savings alternative: ${target}`, async () => {
   const { f, screen } = await setup({ target, spent: 1000 });
   assert.equal(screen.button('Spin').disabled, true);

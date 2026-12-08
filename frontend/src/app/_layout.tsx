@@ -1,7 +1,7 @@
 import { Tabs, router } from 'expo-router';
 import Head from 'expo-router/head';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, Text, type ColorValue } from 'react-native';
+import { Pressable, Text, useWindowDimensions, type ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -15,6 +15,7 @@ function tabIcon(name: IconName) {
 }
 
 function CoachShortcut() {
+  const { width } = useWindowDimensions();
   return (
     <Pressable
       accessibilityRole="button"
@@ -30,7 +31,7 @@ function CoachShortcut() {
         opacity: pressed ? 0.7 : 1,
       })}
     >
-    <Text
+    {width >= 600 ? <Text
       style={{
       color: colors.onDark,
       fontSize: 13,
@@ -39,7 +40,7 @@ function CoachShortcut() {
     }}
     >
       AI Fitness Coach
-    </Text>
+    </Text> : null}
     <Ionicons name="chatbubbles-outline" size={23} color={colors.onDark} />
     </Pressable>
   );
@@ -57,18 +58,19 @@ function bmrBackButton() {
 const loggedOut = { href: null, tabBarStyle: { display: 'none' as const } };
 
 function BrandTitle() {
+  const { width } = useWindowDimensions();
   return (
-    <Pressable    //When user presses the logo , it navigates back to the dashboard
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel="Go to dashboard"
       onPress={() => router.navigate('/dashboard')}
-      style={({ pressed }) => ({
-      })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
       <Text
+        numberOfLines={1}
         style={{
           color: colors.onDark,
-          fontSize: 26,
+          fontSize: width < 600 ? 22 : 26,
           fontWeight: '700',
           letterSpacing: -0.5,
         }}
@@ -80,6 +82,7 @@ function BrandTitle() {
 }
 
 export default function RootLayout() {
+  const { width } = useWindowDimensions();
   return (
     <>
     <Head>
@@ -95,10 +98,10 @@ export default function RootLayout() {
         headerTitleAlign: 'left',
         headerShadowVisible: false,
         sceneStyle: { backgroundColor: colors.background },
-        tabBarLabelStyle: { lineHeight: 16, height: 16 },
+        tabBarLabelStyle: { fontSize: width < 400 ? 10 : 11, lineHeight: 16, height: 16, marginHorizontal: 0 },
         tabBarActiveTintColor: colors.onDark,
         tabBarActiveBackgroundColor: colors.navySurface,
-        tabBarItemStyle: { borderRadius: 10, marginHorizontal: 4, marginVertical: 6, minHeight: 44 },
+        tabBarItemStyle: { borderRadius: 10, marginHorizontal: width < 400 ? 2 : 4, marginVertical: 6, minHeight: 44 },
         tabBarInactiveTintColor: colors.onDarkMuted,
         tabBarStyle: { backgroundColor: colors.navy, borderTopColor: colors.navySurface, minHeight: 68 },
       }}
@@ -119,6 +122,10 @@ export default function RootLayout() {
         options={{ title: 'Workouts', tabBarIcon: tabIcon('barbell-outline') }}
       />
       <Tabs.Screen
+        name="food-log"
+        options={{ title: 'Food Log', tabBarIcon: tabIcon('restaurant-outline') }}
+      />
+      <Tabs.Screen
         name="budget"
         options={{ title: 'Budget', tabBarIcon: tabIcon('wallet-outline') }}
       />
@@ -126,17 +133,13 @@ export default function RootLayout() {
         name="profile"
         options={{ title: 'Profile', tabBarIcon: tabIcon('person-outline') }}
       />
-      <Tabs.Screen
-        name="info"
-        options={{ title: 'Info', tabBarIcon: tabIcon('information-circle-outline') }}
-      />
 
       {/* Logged-in pages reached from other screens: no tab, but the tab bar stays visible */}
       <Tabs.Screen name="workout-progress" options={{ title: 'Workout Progress', href: null }} />
       <Tabs.Screen name="treat-roulette" options={{ title: 'Spin Your Savings', href: null }} />
-      <Tabs.Screen name="food-log" options={{ title: 'Food log', href: null }} />
+      <Tabs.Screen name="info" options={{ title: 'Info', href: null }} />
 
-      <Tabs.Screen name="bmrcalculator" options={{ title: 'BMR Calculator', href: null}} />
+      <Tabs.Screen name="bmrcalculator" options={{ title: 'BMR Calculator', href: null, headerLeft: bmrBackButton }} />
       <Tabs.Screen name="aisupportbot" options={{ title: 'AI Fitness Coach', href: null }} />
 
       {/* Logged-out pages: no tab bar */}

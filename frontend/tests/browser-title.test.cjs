@@ -12,7 +12,7 @@ Tabs.Screen = () => null;
 const RootLayout = load('src/app/_layout.tsx', {
   'expo-router': { Tabs, router: {} },
   'expo-router/head': Head,
-  'react-native': { Pressable: () => null, Text: () => null },
+  'react-native': { Pressable: () => null, Text: () => null, useWindowDimensions: () => ({ width: 1440, height: 900, fontScale: 1 }) },
   '@expo/vector-icons': { Ionicons: () => null },
   '../constants/theme': { colors: {} },
 }, {}).default;

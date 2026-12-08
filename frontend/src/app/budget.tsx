@@ -5,6 +5,7 @@ import Button from '../components/Button';
 import IconButton from '../components/IconButton';
 import TextField from '../components/TextField';
 import SessionStatus from '../components/SessionStatus';
+import SavingsDiscoveryFrame from '../components/SavingsDiscoveryFrame';
 import BudgetOverview from '../components/BudgetOverview';
 import IconBadge from '../components/IconBadge';
 import { colors, spacing, surfaces, typography } from '../constants/theme';
@@ -163,14 +164,10 @@ export default function BudgetScreen() {
         <View style={styles.actions}><View style={styles.action}><Button title="Save weekly budget" onPress={saveBudget} disabled={disabled} /></View>
           <View style={styles.action}><Button title="Cancel budget edit" variant="secondary" onPress={() => setBudgetDraft({ owner: '', open: false, value: '', error: '' })} disabled={disabled} /></View></View>
       </View> : null}
-      {wide ? <View style={styles.savingsShortcut}>
-        <View style={styles.sectionHeading}><IconBadge name="gift-outline" small /><View style={styles.shrink}>
-          <Text style={styles.smallTitle}>Spin Your Savings</Text><Text style={styles.caption}>Treat ideas for your current week’s balance.</Text>
-        </View><IconButton title="Spin Your Savings" icon="arrow-forward-outline" onPress={() => router.push('/treat-roulette')} disabled={loggingOut || budget.saving} /></View>
-      </View> : null}
     </View>
   ) : null;
   return (
+    <SavingsDiscoveryFrame disabled={navigatingDisabled}>
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={88}>
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.container, width < 500 && styles.narrow]}>
         <View style={styles.pageHeading}>
@@ -178,7 +175,7 @@ export default function BudgetScreen() {
             <Text accessibilityRole="header" style={styles.title}>Food budget</Text>
             <Text style={styles.body}>Stay on track with your food spending.</Text>
           </View></View>
-          <View style={styles.weekActions}><Button title="Food Log" icon="restaurant-outline" onPress={() => router.push('/food-log')} disabled={loggingOut || budget.saving} />
+          <View style={styles.weekActions}><Button title="Spin Your Savings" icon="gift-outline" onPress={() => router.push('/treat-roulette')} disabled={loggingOut || budget.saving} />
             {!wide ? <IconButton title="Add a purchase" icon="add-outline" variant="secondary" onPress={focusPurchase} disabled={disabled} /> : null}</View>
         </View>
         <View style={styles.weekBar}>
@@ -206,13 +203,13 @@ export default function BudgetScreen() {
 
           </View>
         </> : null}
-        {!wide || !budget.loaded || budget.loading || !budget.summary ? <View style={styles.mobileSavings}><View style={styles.headingCopy}><IconBadge name="gift-outline" small /><View style={styles.shrink}><Text style={styles.smallTitle}>Spin Your Savings</Text><Text style={styles.caption}>Treat ideas for your current week’s balance.</Text></View></View><IconButton title="Spin Your Savings" icon="arrow-forward-outline" onPress={() => router.push('/treat-roulette')} disabled={loggingOut || budget.saving} /></View> : null}
         <View style={styles.footer}><Text style={[styles.caption, styles.shrink]}>Your purchases and budget are private to your account. Purchases and food portions are logged separately.</Text>
           <Button title="BMR Calculator" icon="calculator-outline" variant="quiet" disabled={loggingOut || budget.saving} onPress={() => router.push('/bmrcalculator')} />
           <Button title={loggingOut ? 'Logging out...' : 'Log out'} variant="quiet" onPress={handleLogout} disabled={loggingOut} /></View>
         {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
       </ScrollView>
     </KeyboardAvoidingView>
+    </SavingsDiscoveryFrame>
   );
 }
 
@@ -237,11 +234,9 @@ const styles = StyleSheet.create({
   managementColumn: { flex: 1, minWidth: 0 },
   card: { ...surfaces.card, padding: 20 },
   smallTitle: { color: colors.text, fontSize: 16, fontWeight: '700', lineHeight: 23 },
-  savingsShortcut: { marginTop: 2, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
   budgetForm: { gap: 12 },
   content: { gap: 20, alignItems: 'stretch' },
   fullWidth: { width: '100%' },
-  mobileSavings: { flexDirection: 'row', alignItems: 'center', padding: 12, backgroundColor: colors.surfaceMuted, borderRadius: 12, gap: 8 },
   sectionTitle: { ...typography.section, color: colors.text },
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   count: { borderRadius: 20, backgroundColor: colors.surfaceMuted, paddingHorizontal: 10, paddingVertical: 6 },

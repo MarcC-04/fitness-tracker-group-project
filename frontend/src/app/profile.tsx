@@ -69,7 +69,10 @@ export default function ProfileScreen() {
           <View style={styles.toolAction}><Button title="AI Fitness Coach" icon="chatbubbles-outline" variant="secondary" onPress={() => router.push('/aisupportbot')} disabled={loggingOut} /></View>
         </View>
       </View>
-      <View style={styles.footer}><Button title={loggingOut ? 'Logging out...' : 'Log out'} icon="log-out-outline" variant="quiet" onPress={handleLogout} disabled={loggingOut} /></View>
+      <View style={styles.footer}>
+        <Button title="Info & help" icon="information-circle-outline" variant="quiet" onPress={() => router.push('/info')} disabled={loggingOut} />
+        <Button title={loggingOut ? 'Logging out...' : 'Log out'} icon="log-out-outline" variant="quiet" onPress={handleLogout} disabled={loggingOut} />
+      </View>
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
     </ScrollView>
   </KeyboardAvoidingView>;
@@ -145,7 +148,8 @@ const styles = StyleSheet.create({
   tools: { ...surfaces.card },
   toolActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   toolAction: { flexGrow: 1, flexBasis: 240, minWidth: 0 },
-  footer: { alignItems: 'flex-start', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md,
+    borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   error: { ...typography.body, color: colors.error },
   success: { ...typography.body, color: colors.success },
 });
