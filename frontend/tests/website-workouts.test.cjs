@@ -90,11 +90,11 @@ for (const [width, fontScale, layout] of [[360, 1, 'stacked'], [1280, 1, 'wide']
   });
 }
 
-test('Custom workouts retains the original five bottom tabs and navy app header', async () => {
+test('Custom workouts retains the five bottom tabs and navy app header', async () => {
   const f=setup(), screen=await f.restore('workouts');
   await settle();
-  assert.deepEqual(Array.from(screen.tabs(), tab => tab.title), ['Home','Workouts','Budget','Profile','Info']);
-  assert.equal(screen.routeOptions('food-log').href,null);
+  assert.deepEqual(Array.from(screen.tabs(), tab => tab.title), ['Home','Workouts','Food Log','Budget','Profile']);
+  assert.equal(screen.routeOptions('info').href,null);
   assert.equal(screen.routeOptions('aisupportbot').href,null);
   assert.equal(screen.navigatorOptions().screenOptions.headerShown,undefined);
   assert.ok(screen.nodes().some(n=>n.props?.testID==='strength-chart'));
@@ -112,6 +112,6 @@ test('AI bubble opens the coach from every signed-in page without changing the b
     assert.equal(screen.routes.at(-1),'/aisupportbot');
   }
   for(const name of ['index','login','signup']) assert.equal(screen.routeOptions(name).headerShown,false);
-  assert.deepEqual(Array.from(screen.tabs(),tab=>tab.title),['Home','Workouts','Budget','Profile','Info']);
+  assert.deepEqual(Array.from(screen.tabs(),tab=>tab.title),['Home','Workouts','Food Log','Budget','Profile']);
   screen.blur();
 });

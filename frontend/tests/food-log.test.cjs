@@ -315,7 +315,7 @@ test('Dashboard links to the food log', async () => {
   f.handleBudgetRequest = async () => response(200, { week_start: '', week_end: '', weekly_budget_cents: null,
     total_spent_cents: 0, remaining_budget_cents: null, over_budget: null });
   const screen = await f.restore('dashboard'); await settle();
-  screen.button('Food Log').onPress();
+  screen.button('Log food').onPress();
   assert.ok(screen.routes.includes('/food-log'));
   screen.blur();
 });

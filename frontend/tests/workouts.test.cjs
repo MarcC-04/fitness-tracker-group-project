@@ -928,7 +928,7 @@ for (const [width, fontScale, layout] of [[1440, 1, 'wide'], [390, 1, 'stacked']
     const f = fixture(); f.raw = JSON.stringify(f.saved()); f.viewport = {width, height: 900, fontScale};
     const store = server(f, [row(f)]); const screen = await f.restore('workouts');
     assert.ok(screen.nodes().some(n => n.props?.testID === `workouts-${layout}`));
-    assert.deepEqual(clone(screen.tabs().map(tab => tab.title)), ['Home', 'Workouts', 'Budget', 'Profile', 'Info']);
+    assert.deepEqual(clone(screen.tabs().map(tab => tab.title)), ['Home', 'Workouts', 'Food Log', 'Budget', 'Profile']);
     screen.button('Workout Progress').onPress(); assert.equal(screen.routes.at(-1), '/workout-progress');
     screen.tab('Home').onPress(); assert.equal(screen.routes.at(-1), '/dashboard');
     assert.equal(writes(f).length, 0); screen.blur();

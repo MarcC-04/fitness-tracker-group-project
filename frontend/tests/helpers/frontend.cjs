@@ -318,6 +318,7 @@ function fixture(platform = 'web') {
       '../lib/dashboard': dashboardApi, '../hooks/useDashboardData': dashboardHook,
       '../components/Button': Button, '../components/IconButton': Button, '../components/TextField': TextField,
       '../components/SessionStatus': SessionStatus, '../components/BudgetOverview': BudgetOverview,
+      '../components/SavingsDiscoveryFrame': ({ children }) => children,
       '../components/AuthLayout': AuthLayout, '../components/WorkoutTemplates': WorkoutTemplates, '../components/IconBadge': IconBadge,
       '../lib/workouts': workoutApi,
       '../lib/budget': budgetApi, '../hooks/useFoodBudget': budgetHook,

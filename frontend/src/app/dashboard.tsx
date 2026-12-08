@@ -5,6 +5,7 @@ import Button from '../components/Button';
 import BudgetOverview from '../components/BudgetOverview';
 import IconBadge from '../components/IconBadge';
 import SessionStatus from '../components/SessionStatus';
+import SavingsDiscoveryFrame from '../components/SavingsDiscoveryFrame';
 import { colors, radii, spacing, surfaces, typography } from '../constants/theme';
 import { useAuthenticatedSession } from '../hooks/useAuthenticatedSession';
 import { useDashboardData } from '../hooks/useDashboardData';
@@ -45,6 +46,7 @@ export default function DashboardScreen() {
   </View>;
 
   return (
+    <SavingsDiscoveryFrame disabled={loggingOut}>
     <ScrollView contentContainerStyle={[styles.container, !wide && styles.containerNarrow]}>
       <View testID="dashboard-welcome" style={[styles.hero, wide && styles.heroWide]}>
         <View style={styles.heroCopy}>
@@ -59,27 +61,26 @@ export default function DashboardScreen() {
         </View>
       </View>
 
-      <View testID="dashboard-food-streak" style={styles.card}>
-        <View style={styles.sectionHeading}>
-          <IconBadge name="flame" color={streakOrange} />
-          <Text accessibilityRole="header" style={[styles.cardTitle, styles.headingCopy]}>Food logging streak</Text>
-        </View>
-        {streak.loading ? <Loading label="Loading your food logging streak..." /> : streak.error ?
-          <Recovery message={streak.error} label="Retry loading streak" onRetry={streak.reload} disabled={loggingOut} /> :
-          streak.data ? <>
-            <View style={styles.streakMetrics}>
-              <StreakMetric label="Current streak" days={streak.data.currentStreak} accent />
-              <StreakMetric label="Personal best" days={streak.data.longestStreak} />
-            </View>
-            <Text accessibilityLiveRegion="polite" style={styles.body}>
+      <View testID="dashboard-food-streak" style={styles.streakSummary}>
+        <View style={styles.streakHeading}>
+          <IconBadge name="flame" color={streakOrange} small />
+          <View style={styles.headingCopy}>
+            <Text accessibilityRole="header" style={styles.streakTitle}>Food logging streak</Text>
+            {streak.loading ? <Text style={styles.hint} accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>Loading your food logging streak...</Text> : null}
+            {streak.error ? <Text style={styles.error} accessibilityRole="alert">{streak.error}</Text> : null}
+            {!streak.loading && !streak.error && streak.data ? <Text accessibilityLiveRegion="polite" style={styles.hint}>
               {streak.data.loggedToday ? 'You logged food today. Keep it going tomorrow!' :
                 streak.data.currentStreak > 0 ? 'Log food today to keep your streak going.' :
                 'Log food today to start a streak.'}
-            </Text>
-          </> : null}
-        <View style={wide ? styles.streakActionWide : undefined}>
-          <Button title="Log food" icon="restaurant-outline" onPress={() => router.push('/food-log')} disabled={loggingOut} />
+            </Text> : null}
+          </View>
         </View>
+        {!streak.loading && !streak.error && streak.data ? <View style={styles.streakMetrics}>
+          <StreakMetric label="Current streak" days={streak.data.currentStreak} accent />
+          <StreakMetric label="Personal best" days={streak.data.longestStreak} />
+        </View> : null}
+        {streak.error ? <Button title="Retry loading streak" variant="secondary" onPress={streak.reload} disabled={loggingOut} /> : null}
+        <Button title="Log food" icon="restaurant-outline" variant="quiet" onPress={() => router.push('/food-log')} disabled={loggingOut} />
       </View>
 
       {profileNeedsAttention ? profilePanel : null}
@@ -95,8 +96,8 @@ export default function DashboardScreen() {
               <Recovery message={budget.error} label="Retry loading budget" onRetry={budget.reload} disabled={loggingOut} /> :
               budget.data ? <BudgetOverview summary={budget.data} compact /> : null}
             <View style={styles.cardFooter}>
-              <Button title="Food Log" icon="restaurant-outline" onPress={() => router.push('/food-log')} disabled={loggingOut} />
-              <Button title="Food Budget" variant="quiet" onPress={() => router.push('/budget')} disabled={loggingOut} />
+              <Button title="Food Budget" icon="wallet-outline" onPress={() => router.push('/budget')} disabled={loggingOut} />
+              <Button title="Spin Your Savings" icon="gift-outline" variant="secondary" onPress={() => router.push('/treat-roulette')} disabled={loggingOut} />
             </View>
           </View>
 
@@ -167,12 +168,13 @@ export default function DashboardScreen() {
       </View>
       {logoutError ? <Text style={styles.error} accessibilityRole="alert">{logoutError}</Text> : null}
     </ScrollView>
+    </SavingsDiscoveryFrame>
   );
 }
 
 function StreakMetric({ label, days, accent = false }: { label: string; days: number; accent?: boolean }) {
   return <View style={styles.streakMetric}>
-    <Text style={styles.metricLabel}>{label}</Text>
+    <Text style={styles.streakLabel}>{label}</Text>
     <Text style={[styles.streakValue, accent && styles.streakValueAccent]}>{`${days} ${days === 1 ? 'day' : 'days'}`}</Text>
   </View>;
 }
@@ -217,12 +219,14 @@ const styles = StyleSheet.create({
   body: { ...typography.body, color: colors.muted },
   hint: { ...typography.caption, color: colors.muted },
   cardFooter: { gap: spacing.xs, marginTop: 'auto', paddingTop: spacing.lg },
-  streakMetrics: { flexDirection: 'row', gap: spacing.md },
-  streakMetric: { flex: 1, minWidth: 0, padding: spacing.md, gap: spacing.xs, backgroundColor: colors.surfaceMuted,
-    borderRadius: radii.control, borderWidth: 1, borderColor: colors.softBorder },
-  streakValue: { ...typography.title, color: colors.navySurface, fontVariant: ['tabular-nums'] },
+  streakSummary: { ...surfaces.card, padding: spacing.lg, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.lg },
+  streakHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexGrow: 1, flexShrink: 1, flexBasis: 320, minWidth: 0, maxWidth: '100%' },
+  streakTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text },
+  streakMetrics: { flexDirection: 'row', gap: spacing.xl, flexShrink: 1 },
+  streakMetric: { minWidth: 0, flexShrink: 1, gap: spacing.xs },
+  streakLabel: { ...typography.caption, color: colors.text },
+  streakValue: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: colors.navySurface, fontVariant: ['tabular-nums'] },
   streakValueAccent: { color: streakOrange },
-  streakActionWide: { alignSelf: 'flex-start' },
   workoutMetric: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   metricValue: { color: colors.navySurface, fontSize: 58, lineHeight: 70, fontWeight: '700', fontVariant: ['tabular-nums'], flexShrink: 1 },
   metricLabel: { ...typography.body, color: colors.text, fontWeight: '600' },

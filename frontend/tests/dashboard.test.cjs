@@ -63,11 +63,12 @@ test('Food streak card follows the welcome banner and reloads on return from Foo
     const router = createRouter(['/dashboard']);
     const screen = await f.restore('dashboard', router);
     const sections = screen.nodes().map(n => n.props?.testID);
-    assert.deepEqual(Array.from(screen.render().props.children.slice(0, 2), node => node.props.testID),
+    assert.deepEqual(Array.from(screen.nodes().find(node => node.type === 'scroll').props.children.slice(0, 2), node => node.props.testID),
       ['dashboard-welcome', 'dashboard-food-streak']);
     assert.ok(sections.indexOf('dashboard-food-streak') < sections.indexOf('dashboard-profile'));
     assert.ok(screen.nodes().some(n => n.type === 'icon' && n.props.name === 'flame' && n.props.color === '#EA580C'));
-    assert.match(screen.text(), /Current streak 0 days.*Personal best 0 days.*Log food today to start a streak/);
+    assert.match(screen.text(), /Current streak 0 days.*Personal best 0 days/);
+    assert.match(screen.text(), /Log food today to start a streak/);
     assert.match(f.streakRequests[0].url, /\/api\/food-logs\/streaks\?timezone=America%2FNew_York$/);
     screen.button('Log food').onPress();
     assert.equal(router.stack.at(-1), '/food-log');
@@ -76,7 +77,8 @@ test('Food streak card follows the welcome banner and reloads on return from Foo
     router.back();
     screen.focus(); await settle();
     assert.equal(f.streakRequests.length, 2);
-    assert.match(screen.text(), /Current streak 1 day .*Personal best 4 days.*You logged food today/);
+    assert.match(screen.text(), /Current streak 1 day .*Personal best 4 days/);
+    assert.match(screen.text(), /You logged food today/);
     const textColor = text => [screen.nodes().find(n => n.type === 'text' && n.props.children === text).props.style]
       .flat().filter(Boolean).at(-1).color;
     assert.equal(textColor('1 day'), '#EA580C');
@@ -99,7 +101,8 @@ test('Food streak errors leave the dashboard usable and support retry', async ()
   assert.doesNotMatch(screen.text(), /Current streak/);
   f.handleStreakRequest = async () => response(200, { currentStreak: 3, longestStreak: 4, loggedToday: false });
   screen.button('Retry loading streak').onPress(); await settle();
-  assert.match(screen.text(), /Current streak 3 days.*Personal best 4 days.*Log food today to keep your streak going/);
+  assert.match(screen.text(), /Current streak 3 days.*Personal best 4 days/);
+  assert.match(screen.text(), /Log food today to keep your streak going/);
   assert.equal(f.streakRequests.length, 3);
   screen.blur();
 });
@@ -263,7 +266,7 @@ test('A failed logout preserves the overview and disables all actions while pend
   const f = setup(); const screen = await f.restore('dashboard'); const pending = deferred();
   f.handleRequest = () => pending.promise;
   const result = screen.button('Log out').onPress(); await settle();
-  for (const title of ['Profile', 'Food Budget', 'Food Log', 'Log food', 'Open workouts', 'View latest completed workout']) {
+  for (const title of ['Profile', 'Food Budget', 'Spin Your Savings', 'Log food', 'Open workouts', 'View latest completed workout']) {
     assert.equal(screen.button(title).disabled, true);
   }
   pending.resolve(response(503)); await result; await settle();
@@ -284,7 +287,7 @@ test('A timed-out section offers retry while other summaries remain available', 
 
 test('Quick navigation and recent sessions use Expo Router paths without performing writes', async () => {
   const f = setup(); const router = createRouter(['/dashboard']); const screen = await f.restore('dashboard', router);
-  for (const [title, path] of [['Profile', '/profile'], ['Workout Progress', '/workout-progress'], ['Food Budget', '/budget'], ['Open workouts', '/workouts']]) {
+  for (const [title, path] of [['Profile', '/profile'], ['Workout Progress', '/workout-progress'], ['Food Budget', '/budget'], ['Spin Your Savings', '/treat-roulette'], ['Open workouts', '/workouts']]) {
     screen.button(title).onPress(); assert.equal(screen.routes.at(-1), path);
   }
   const item = screen.nodes().find(n => n.type === 'press' && n.props?.accessibilityLabel?.startsWith('View completed workout started'));
@@ -372,7 +375,7 @@ for (const complete of [true, false]) {
     const screen = await f.restore('dashboard');
     const summaries = screen.nodes().map(n => n.props?.testID).filter(id => id === 'dashboard-wide' || id === 'dashboard-profile');
     assert.deepEqual(summaries, complete ? ['dashboard-wide', 'dashboard-profile'] : ['dashboard-profile', 'dashboard-wide']);
-    screen.button('Profile'); screen.button('Food Log'); screen.button('Workout Progress');
+    screen.button('Profile'); screen.button('Log food'); screen.button('Workout Progress');
     screen.button('Open workouts').onPress(); assert.equal(screen.routes.at(-1), '/workouts');
     assert.equal(f.workoutRequests.filter(call => call.method !== 'GET').length, 0);
     screen.blur();
