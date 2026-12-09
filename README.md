@@ -117,6 +117,68 @@ Origins include the scheme, host and port, without a path or trailing slash.
 Restart the backend after changing the list. A physical phone also needs a
 reachable frontend/backend address and matching frontend API URL.
 
+## Test Expo Web in iPhone Safari over the local network
+
+Connect the iPhone and computer to the same private network. Use `ipconfig` on
+Windows to find the computer's LAN IPv4 address. Replace `<LAN_IP>` below with
+that address. On the iPhone, `localhost` refers to the phone itself.
+
+1. In the ignored `backend/.env`, add or update this setting, preserving all other
+   values. Include localhost so desktop browser access continues to work:
+
+   ```dotenv
+   CORS_ALLOWED_ORIGINS=http://localhost:8081,http://<LAN_IP>:8081
+   ```
+
+2. In the ignored `frontend/.env.local`, update only the API base URL:
+
+   ```dotenv
+   EXPO_PUBLIC_API_URL=http://<LAN_IP>:3000
+   ```
+
+   These addresses belong only in local environment files. Keep production's
+   explicit origin allowlist and API URL separate; no wildcard CORS is needed.
+   If the LAN address changes, update both local files.
+
+3. Stop any previous backend and Expo instances. Start two PowerShell terminals
+   from the repository root (`npm.cmd` also works when PowerShell blocks `npm.ps1`):
+
+   ```powershell
+   # Terminal 1
+   npm.cmd --prefix backend run dev
+   ```
+
+   ```powershell
+   # Terminal 2
+   npm.cmd --prefix frontend run web -- --lan --port 8081 --clear
+   ```
+
+   Clear any old terminal overrides for `CORS_ALLOWED_ORIGINS` (backend terminal)
+   or `EXPO_PUBLIC_API_URL` (frontend terminal) before starting; environment
+   overrides take precedence over the files. Restart both servers after editing
+   these settings and fully reload Safari to use the updated frontend bundle.
+
+4. On the iPhone, open `http://<LAN_IP>:3000/api/health`, then
+   `http://<LAN_IP>:8081` in Safari and log in with your test account. Use the web
+   address directly. Desktop access remains at `http://localhost:8081`; during
+   this test its API requests use the same LAN backend address.
+
+5. To check the login preflight independently, run this from PowerShell after
+   replacing `<LAN_IP>`:
+
+   ```powershell
+   curl.exe -i -X OPTIONS "http://<LAN_IP>:3000/api/auth/login" -H "Origin: http://<LAN_IP>:8081" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: content-type"
+   ```
+
+   Expect HTTP 204 **and** `Access-Control-Allow-Origin: http://<LAN_IP>:8081`.
+   A 204 without that header does not permit the browser to send the login POST.
+   Opening `/api/health` directly does not exercise CORS. If health is unreachable,
+   check private-network firewall access for ports 3000/8081 and VPN/LAN routing.
+
+For desktop-only development, restore `EXPO_PUBLIC_API_URL=http://localhost:3000`
+in `frontend/.env.local`, restart Expo and reload the desktop page. You can remove
+the LAN origin from `backend/.env` and restart the backend when mobile testing ends.
+
 ## Verify the connection
 
 1. Open `http://localhost:3000/api/health`: expect `{"status":"ok"}`.
