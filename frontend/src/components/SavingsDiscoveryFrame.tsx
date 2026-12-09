@@ -126,8 +126,8 @@ export default function SavingsDiscoveryFrame({ children, disabled = false }: { 
   return <View style={styles.screen}>
     <View testID="savings-discovery-content" style={styles.content}
       onTouchStart={expanded ? () => collapse() : undefined}>{children}</View>
-    {/* Reserve room for the edge tab so it never covers content or the tab bar. */}
-    {visible ? <View testID="savings-discovery-widget" pointerEvents="box-none" style={[styles.dock, { paddingRight: insets.right }]}>
+    {/* Float only the edge tab above the tab bar without reserving a content strip. */}
+    {visible ? <View testID="savings-discovery-widget" pointerEvents="box-none" style={[styles.dock, { right: insets.right }]}>
       <Pressable ref={triggerRef} accessibilityRole="button" accessibilityLabel="Open Spin Your Savings tab"
         accessibilityHint="Expand the savings shortcut."
         accessibilityState={{ expanded, disabled }} aria-expanded={expanded}
@@ -177,7 +177,7 @@ export default function SavingsDiscoveryFrame({ children, disabled = false }: { 
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0, backgroundColor: colors.background, overflow: 'hidden' },
   content: { flex: 1, minHeight: 0 },
-  dock: { alignItems: 'flex-end', paddingVertical: spacing.sm },
+  dock: { position: 'absolute', bottom: spacing.sm },
   tab: { width: 60, minHeight: 52, flexDirection: 'row', gap: 2, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.navy, borderTopLeftRadius: radii.card, borderBottomLeftRadius: radii.card,
     borderWidth: 2, borderRightWidth: 0, borderColor: gold },

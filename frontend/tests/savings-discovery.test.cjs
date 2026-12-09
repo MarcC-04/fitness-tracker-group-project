@@ -9,6 +9,9 @@ function nodes(tree) {
   if (Array.isArray(tree)) return tree.flatMap(nodes);
   return tree && typeof tree === 'object' ? [tree, ...nodes(tree.props?.children)] : [];
 }
+function styleOf(node) {
+  return Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+}
 function panel(store, platform = 'web', width = 1440, initiallyEditing = false, reduceMotion = false) {
   let state = [], cursor = 0, pending = [], notifications = 0;
   const events = new Map(), routes = [], animations = [], focusCalls = [], focusOptions = [];
@@ -55,6 +58,7 @@ function panel(store, platform = 'web', width = 1440, initiallyEditing = false, 
     },
   };
   const viewport = { width, height: 900, fontScale: 1 };
+  const insets = { top: 0, bottom: 34, left: 0, right: 24 };
   const Component = load('src/components/SavingsDiscoveryFrame.tsx', {
     react: hooks,
     'react-native': { Platform: { OS: platform }, useWindowDimensions: () => viewport,
@@ -70,7 +74,7 @@ function panel(store, platform = 'web', width = 1440, initiallyEditing = false, 
         return animation;
       } }, Easing: { out: value => value, cubic: value => value ** 3 },
       Pressable: 'press', Text: 'text', View: 'view', StyleSheet: { create: value => value } },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 24 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => insets },
     'expo-router': { useRouter: () => ({ navigate: value => routes.push(value) }) },
     '@expo/vector-icons': { Ionicons: 'icon' }, '../constants/theme': theme, '../lib/savingsDiscovery': store,
     '../hooks/useReducedMotion': { useReducedMotion: () => reduced.value },
@@ -79,7 +83,7 @@ function panel(store, platform = 'web', width = 1440, initiallyEditing = false, 
     fetch() { throw new Error('The discovery widget must not make requests.'); } }).default;
   const content = { type: 'content', props: { children: 'Original screen' } };
   const p = {
-    viewport, routes, events, Element, animations, focusCalls, focusOptions, reduced, emit,
+    viewport, insets, routes, events, Element, animations, focusCalls, focusOptions, reduced, emit,
     render(disabled = false) {
       cursor = 0;
       const tree = Component({ children: content, disabled });
@@ -192,6 +196,64 @@ for (const width of [1440, 390, 320]) test(`${width}px: a collapsed edge tab ope
   const open = p.nodes(true).find(node => node.props?.accessibilityLabel === OPEN).props;
   assert.equal(open.disabled, true);
   p.viewport.height = 400; assert.equal(p.visible(), false);
+  p.dispose();
+});
+
+for (const width of [320, 390, 1440]) test(`${width}px: the collapsed widget reserves no content strip and has only a tab-sized dock`, () => {
+  const p = panel(freshSession(), 'web', width);
+  for (const rightInset of [0, 24]) {
+    p.insets.right = rightInset;
+    const tree = p.render();
+    const children = tree.props.children.filter(child => child && typeof child === 'object');
+    const inFlow = children.filter(child => styleOf(child).position !== 'absolute');
+    assert.deepEqual(Array.from(inFlow, child => child.props.testID), ['savings-discovery-content'],
+      'Only screen content may occupy layout space; the widget must not reserve a full-width footer');
+    const dock = children.find(child => child.props.testID === 'savings-discovery-widget');
+    const geometry = styleOf(dock);
+    assert.equal(geometry.right, rightInset, 'Keep the right safe area outside the tab hitbox');
+    assert.equal(geometry.bottom, theme.spacing.sm, 'The frame ends above the navigator tab bar');
+    assert.equal(geometry.left, undefined, 'Do not stretch the dock across the screen');
+    assert.ok(!geometry.backgroundColor || geometry.backgroundColor === 'transparent');
+    for (const prop of ['padding', 'paddingRight', 'paddingVertical', 'paddingHorizontal', 'paddingTop', 'paddingBottom']) {
+      assert.equal(geometry[prop] ?? 0, 0, `${prop} must not enlarge the collapsed dock`);
+    }
+    assert.equal(dock.props.pointerEvents, 'box-none');
+    assert.equal(dock.props.children.props.accessibilityLabel, OPEN);
+    const tab = Object.assign({}, ...p.button(OPEN).style({ pressed: false }).flat().filter(Boolean));
+    assert.ok(geometry.width === undefined || geometry.width <= tab.width, 'The dock must fit the visible tab');
+    assert.ok(tab.width >= 44 && tab.width + geometry.right <= width);
+    assert.ok(tab.minHeight >= 44);
+    assert.equal(styleOf(tree).overflow, 'hidden', 'Clip the sliding card without page overflow');
+    assert.equal(p.button('Spin now'), undefined);
+  }
+  p.dispose();
+});
+
+for (const width of [320, 390, 1440]) test(`${width}px: collapsed and closing widgets leave content interactions and keyboard focus clear`, () => {
+  const p = panel(freshSession(), 'web', width);
+  const content = () => p.nodes().find(node => node.props.testID === 'savings-discovery-content').props;
+  assert.equal(content().onTouchStart, undefined);
+  assert.equal(p.events.has('pointerdown'), false);
+  assert.equal(p.events.has('keydown'), false);
+  p.button(OPEN).onPress(); assert.ok(p.expanded());
+  p.animations.at(-1).finish();
+  p.emit('pointerdown', { target: new p.Element('button'),
+    preventDefault() { assert.fail('Outside clicks must reach their underlying control'); },
+    stopPropagation() { assert.fail('Outside clicks must continue propagating'); } });
+  assert.equal(p.expanded(), false);
+  assert.equal(content().onTouchStart, undefined);
+  assert.equal(p.events.has('pointerdown'), false);
+  assert.equal(p.events.has('keydown'), false);
+  const closing = p.nodes().find(node => node.props.testID === 'savings-discovery-panel');
+  assert.equal(closing.props.pointerEvents, 'none', 'The animating closed card must not capture taps');
+  assert.equal(closing.props['aria-hidden'], true);
+  for (const button of nodes(closing).filter(node => node.type === 'press')) {
+    assert.equal(button.props.focusable, false, 'Closing card actions must leave keyboard navigation');
+  }
+  assert.equal(p.button(OPEN).pointerEvents, 'auto');
+  assert.equal(p.button(OPEN).focusable, true);
+  p.animations.at(-1).finish();
+  assert.equal(p.nodes().some(node => node.props.testID === 'savings-discovery-panel'), false);
   p.dispose();
 });
 
