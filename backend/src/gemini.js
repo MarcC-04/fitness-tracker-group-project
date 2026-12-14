@@ -21,7 +21,7 @@ You are the in-app fitness and nutrition coach.
 `;
 
 // Return only controlled diagnostics; SDK errors can contain credentials and prompts.
-export function coachFailure(error) {
+export function coachFailure(error) { 
   if (error instanceof CoachError) return error;
   const status = Number(error?.status ?? error?.code);
   if ([400, 401, 402, 403, 404].includes(status)) {
