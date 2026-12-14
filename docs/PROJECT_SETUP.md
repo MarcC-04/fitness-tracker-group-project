@@ -8,7 +8,7 @@
 GetFitGetRich is a web app for tracking workouts, food and calories, and how much we spend on food. The aim is to keep fitness and food-budget goals together rather than using separate trackers.
 
 ## Suggested technologies
-
+ 
 | Part | Suggestion | Why |
 | --- | --- | --- |
 | Frontend | React + Vite | Reusable components and a straightforward development setup |
