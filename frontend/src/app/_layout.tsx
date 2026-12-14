@@ -1,6 +1,6 @@
 import { Tabs, router } from 'expo-router';
 import Head from 'expo-router/head';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; 
 import { Pressable, Text, useWindowDimensions, type ColorValue } from 'react-native';
 import { colors } from '../constants/theme';
 
@@ -13,7 +13,7 @@ function tabIcon(name: IconName) {
     );
   };
 }
-
+ 
 function CoachShortcut() {
   const { width } = useWindowDimensions();
   return (
@@ -27,7 +27,7 @@ function CoachShortcut() {
         justifyContent: 'center',
         minHeight: 44,
         marginRight: 8,
-        gap: 6,
+        gap: 6, 
         opacity: pressed ? 0.7 : 1,
       })}
     >
