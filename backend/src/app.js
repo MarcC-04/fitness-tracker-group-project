@@ -2,7 +2,7 @@
 import express from "express";
 import cors from "cors";
 
-import workoutsRouter from "./routes/workouts.js";
+import workoutsRouter from "./routes/workouts.js"; 
 import workoutTemplatesRouter from "./routes/workoutTemplates.js";
 import registerRouter from "./routes/register.js";
 import foodsRouter from "./routes/foods.js";
@@ -22,7 +22,7 @@ const allowedOrigins = (
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
-
+ 
 app.use(cors({ origin: allowedOrigins }));
 
 // Allow the server to receive JSON data
