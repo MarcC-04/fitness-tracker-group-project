@@ -6,7 +6,7 @@ import {
   Platform,
   StyleSheet,
   Text, 
-  TextInput,
+  TextInput, 
   useWindowDimensions,
   View,
 } from "react-native";
