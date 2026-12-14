@@ -36,7 +36,7 @@ export function coachFailure(error) {
   return new CoachError(502, "COACH_UPSTREAM_ERROR", "The coach service is unavailable right now. Please try again later.");
 }
 
-export async function generateCoachReply({ messages, fitnessContext }) {
+export async function generateCoachReply({ messages, fitnessContext }) { 
   // Match the SDK's environment precedence, but require a key explicitly rather
   // than falling through to Google's unrelated default-credential discovery.
   const apiKey = process.env.GOOGLE_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
