@@ -33,7 +33,7 @@ describe("AI coach integration", () => {
     expect(response.status).toBe(200); expect(response.body).toEqual({ reply: "A short fitness reply." });
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(getUser).toHaveBeenCalledWith("test-token");
-    const params = generateContent.mock.calls[0][0];
+    const params = generateContent.mock.calls[0][0]; 
     expect(params.model).toBe("gemini-3.5-flash-lite");
     expect(params.contents).toEqual([{ role: "user", parts: [{ text: "hello" }] }]);
     expect(params.config.systemInstruction).toContain("fitness and nutrition coach");
