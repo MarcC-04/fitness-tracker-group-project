@@ -12,7 +12,7 @@ export class CoachError extends Error {
   }
 }
 
-const SYSTEM_INSTRUCTION = ` 
+const SYSTEM_INSTRUCTION = `  
 You are the in-app fitness and nutrition coach.
 - Only answer questions related to fitness, exercise, recovery, wellness, and nutrition (including recipes and meal ideas).
 - If a user asks for a recipe (e.g., chocolate chip cookies), provide a concise version and note macro or post-workout adjustments if helpful.
@@ -36,8 +36,8 @@ export function coachFailure(error) {
   return new CoachError(502, "COACH_UPSTREAM_ERROR", "The coach service is unavailable right now. Please try again later.");
 }
 
-export async function generateCoachReply({ messages, fitnessContext }) { 
-  // Match the SDK's environment precedence, but require a key explicitly rather
+export async function generateCoachReply({ messages, fitnessContext }) {  
+  // Match the SDK's environment precedence, but require a key explicitly rather 
   // than falling through to Google's unrelated default-credential discovery.
   const apiKey = process.env.GOOGLE_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || /^(?:your[_ -]|replace[_ -]|<)/i.test(apiKey)) {
