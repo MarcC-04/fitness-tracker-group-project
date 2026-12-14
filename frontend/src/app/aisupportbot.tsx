@@ -5,7 +5,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  Text,
+  Text, 
   TextInput,
   useWindowDimensions,
   View,
